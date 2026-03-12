@@ -1,0 +1,51 @@
+name: xai-iml-26
+
+services:
+  frontend:
+    image: frontend:latest
+    build:
+      context: ./frontend/
+      dockerfile: ./Dockerfile
+      target: base
+    volumes:
+      - ./frontend/nextjs:/usr/src/app
+    ports:
+      - "3000:3000"
+    depends_on:
+      - backend
+
+  backend:
+    image: backend:latest
+    build:
+      context: ./backend/
+      dockerfile: ./Dockerfile
+      target: base
+    volumes:
+      - ./backend/src:/usr/src/app
+    ports:
+      - "8080:8080"
+
+  microservice:
+    image: microservice:latest
+    build:
+      context: ./microservice/
+      dockerfile: ./Dockerfile
+      target: base
+    volumes:
+      - ./microservice/src:/usr/src/app
+    ports:
+      - "8081:8081"
+
+  postgres:
+    image: postgres:18
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: postgres
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    ports:
+      - "5432:5432"
+
+volumes:
+  postgres-data:
