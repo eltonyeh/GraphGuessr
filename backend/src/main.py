@@ -3,10 +3,16 @@ import os
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from starlette.middleware import Middleware
+from routes.nlp import router as nlp_router
+import logging
 
-from routes.dummy import router as dummy_router
-
-origins = os.getenv("CORS_ORIGINS", "http://localhost:3000,http://127.0.0.1:3000").split(",")
+# origins = os.getenv("CORS_ORIGINS", "http://localhost:3000,http://127.0.0.1:3000").split(",")
+origins = [
+    "http://localhost:3000",
+    "http://127.0.0.1:3000",
+    "http://0.0.0.0:3000"
+]
+logging.basicConfig(level=logging.INFO)
 
 cors_middleware = Middleware(
     CORSMiddleware,
@@ -22,8 +28,7 @@ app = FastAPI(
     middleware=[cors_middleware]
 )
 
-app.include_router(dummy_router)
-
+app.include_router(nlp_router)
 
 @app.get("/health", tags=["Monitoring"])
 async def health():

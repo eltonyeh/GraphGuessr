@@ -6,7 +6,7 @@ RUN apk add --no-cache openssl
 WORKDIR /usr/src/app
 
 
-FROM base AS production
+FROM base AS dev
 
 # Copy app source
 COPY ./nextjs /usr/src/app
@@ -16,5 +16,8 @@ RUN yarn install && \
     yarn run lint && \
     yarn run build
 
-# Set startup command for production
-CMD ["yarn", "start"]
+# command for development
+CMD ["sh","-c","yarn install && yarn dev -H 0.0.0.0 -p 3000"]
+
+# # Set startup command for production
+# CMD ["yarn", "start"]
