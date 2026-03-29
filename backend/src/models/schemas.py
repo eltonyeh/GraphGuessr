@@ -12,6 +12,9 @@ class UserMessage(BaseModel):
     message: str
 
 
-class MessageResponse(BaseModel):
+class PromptResponse(BaseModel):
     received_message: str
+    sparql: str
+    graph: str
+    answer: str
     status: str

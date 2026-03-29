@@ -1,13 +1,35 @@
 'use client';
 
-import { useState } from 'react';
+import { useState , useRef, useEffect  } from 'react';
 import NatureLanguagePrompt from './components/NatureLanguagePrompt';
+import ResultBlock from './components/ResultBlock';
 
 export default function Home() {
   const [input, setInput] = useState('');
-  const [response, setResponse] = useState<{ received_message: string; status: string } | null>(null);
+  const [response, setResponse] = useState<{
+    received_message: string;
+    sparql: string;
+    graph: string;
+    answer: string;
+    status: string;
+  } | null>(null);
+
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  
+  const resultRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+  if (!response) return;
+
+    setTimeout(() => {
+      resultRef.current?.scrollIntoView({
+        behavior: "smooth",
+        block: "center"
+      });
+    }, 0);
+
+  }, [response]);
+
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -21,7 +43,7 @@ export default function Home() {
     setError('');
 
     try {
-      const res = await fetch('http://localhost:8080/nlp/message', {
+      const res = await fetch('http://localhost:8080/nlp/prompt', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ message: input }),
@@ -40,13 +62,29 @@ export default function Home() {
   };
 
   return (
-    <NatureLanguagePrompt
-      input={input}
-      response={response}
-      loading={loading}
-      error={error}
-      onInputChange={setInput}
-      onSubmit={handleSubmit}
-    />
+    <div
+      className={`
+        min-h-screen pb-40
+        bg-gradient-to-br from-blue-50 to-indigo-100
+        flex flex-col items-center gap-6
+        ${response ? 'pt-16' : 'justify-center'}
+      `}
+    >
+
+      <NatureLanguagePrompt
+        input={input}
+        response={response}
+        loading={loading}
+        error={error}
+        onInputChange={setInput}
+        onSubmit={handleSubmit}
+      />
+
+      
+      {response && (
+        <ResultBlock response={response} ref={resultRef}/>
+      )}
+
+    </div>
   );
 }

@@ -1,7 +1,7 @@
 from fastapi import APIRouter
 import logging
 
-from models.schemas import TestData, UserMessage, MessageResponse
+from models.schemas import TestData, UserMessage, PromptResponse
 
 router = APIRouter(prefix="/nlp", tags=["NLP"])
 logger = logging.getLogger(__name__)
@@ -11,12 +11,28 @@ async def test_data():
     return TestData(some_text="Hello World!", random_number="42")
 
 
-@router.post("/message", response_model=MessageResponse)
-async def receive_message(user_msg: UserMessage):
+@router.post("/prompt", response_model=PromptResponse)
+async def receive_prompt(user_msg: UserMessage):
 
-    logger.info(f"Received message: {user_msg.message}")
+    logger.info(f"Received prompt: {user_msg.message}")
+    
+    # 1. NL → SPARQL
+    sparql = "some sparql queries"
 
-    return MessageResponse(
+    # 2. Query Wikidata
+    results = "knowledge graph results from Wikidata"
+
+    # 3. Build graph
+    graph = "we should render a graph here"
+
+    # 4. LLM explanation
+    answer = "Whatever. Let me guess... Zurich!"
+
+
+    return PromptResponse(
         received_message=user_msg.message,
-        status="success"
+        sparql=sparql,
+        graph=graph,
+        answer=answer,
+        status="test"
     )
