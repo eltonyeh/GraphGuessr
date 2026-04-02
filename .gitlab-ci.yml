@@ -103,6 +103,7 @@ build:buildah:
   stage: build
   image:
     name: quay.io/buildah/stable:latest
+    pull_policy: always
   variables:
     STORAGE_DRIVER: vfs
     BUILDAH_FORMAT: docker
