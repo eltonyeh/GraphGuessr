@@ -17,7 +17,7 @@ RUN yarn install && \
     yarn run build
 
 # command for development
-CMD ["sh","-c","yarn install && yarn dev -H 0.0.0.0 -p 3000"]
+CMD ["yarn","dev","-H","0.0.0.0","-p","3000"]
 
 # # Set startup command for production
 # CMD ["yarn", "start"]

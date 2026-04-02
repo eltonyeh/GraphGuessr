@@ -3,6 +3,7 @@ Group #14: Gilles Vogt, An-Jie Li, Simon Peter, Yu-Cheng Yeh
 
 ## Pitch Video
 Video: https://www.dropbox.com/scl/fi/7qn3yjdzaz5a4x0kyei0c/project_a14_pitch_trim.mp4?rlkey=opxovh5oizfnrk61bu79dmzv1&st=sw5ym7e3&dl=0
+
 Slides: https://docs.google.com/presentation/d/e/2PACX-1vTzF8y4LPsdMn3rCDezVQn-rKfKF3Z68lp6vgEM91hf_aK5aafNWn-9nCNe_QbHQsG3oNDiVxa1ig_h/pub?start=false&loop=false&delayms=3000
 
 ## Project Structure
