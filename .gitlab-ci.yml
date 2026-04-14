@@ -103,7 +103,6 @@ build:buildah:
   stage: build
   image:
     name: quay.io/buildah/stable:latest
-    pull_policy: always
   variables:
     STORAGE_DRIVER: vfs
     BUILDAH_FORMAT: docker
@@ -116,7 +115,7 @@ build:buildah:
         - backend
         - microservice
   tags:
-    - runner-amd64
+    - ivialab-student-cluster
   timeout: 10m
   retry: 2
   before_script:
