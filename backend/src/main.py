@@ -6,11 +6,11 @@ from starlette.middleware import Middleware
 from routes.nlp import router as nlp_router
 import logging
 
-# origins = os.getenv("CORS_ORIGINS", "http://localhost:3000,http://127.0.0.1:3000").split(",")
 origins = [
     "http://localhost:3000",
     "http://127.0.0.1:3000",
-    "http://0.0.0.0:3000"
+    "http://0.0.0.0:3000",
+    "https://turbotamarin.xaiml26.ivia.isginf.ch"
 ]
 logging.basicConfig(level=logging.INFO)
 
