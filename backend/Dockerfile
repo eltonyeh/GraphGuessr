@@ -25,7 +25,7 @@ ENV PYTHONPATH "${PYTHONPATH}:/usr/src/app"
 # Define Default Dev Command #
 ##############################
 
-CMD ["uvicorn", "main:app", "--reload", "--host", "0.0.0.0", "--port", "8080"]
+CMD ["uvicorn", "main:app", "--reload", "--host", "0.0.0.0", "--port", "8000"]
 
 
 FROM base AS production
@@ -51,4 +51,4 @@ RUN ls -la /usr/src/app
 #####################################
 
 # Start FastAPI server with Uvicorn in production mode.
-CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8080"]
+CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8000"]

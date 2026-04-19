@@ -45,7 +45,7 @@ backend:
     # args: ["an", "array", "of", "values"]
 
   # Port to expose on the pod.
-  port: 8080
+  port: 8000
 
   # Path for health check.
   health: "/health"

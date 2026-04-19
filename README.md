@@ -62,7 +62,7 @@ docker compose up --build
 ```
 
 - Frontend: [http://localhost:3000](http://localhost:3000)
-- Backend API: [http://localhost:8080](http://localhost:8080)
+- Backend API: [http://localhost:8000](http://localhost:8000)
 <!-- - Microservice API: [http://localhost:8081](http://localhost:8081) (if enabled in `docker-compose.yml`) -->
 
 ### 3. Stopping the Services

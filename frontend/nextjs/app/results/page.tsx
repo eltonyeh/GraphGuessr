@@ -45,7 +45,7 @@ export default function ResultsPage() {
         </div>
       )}
 
-      {response && <ResultBlock response={response} ref={null as any} />}
+      {response && <ResultBlock response={response} ref={null} />}
     </div>
   );
 }
