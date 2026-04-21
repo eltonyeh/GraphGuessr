@@ -1,0 +1,18 @@
+{
+  "nodes": [
+    { "id": "wd:Q2132", "label": "Victoria", "isTarget": true },
+    { "id": "wd:Q867627", "label": "Strait of Juan de Fuca", "isTarget": false },
+    { "id": "wd:Q170479", "label": "Vancouver Island", "isTarget": false },
+    { "id": "wd:Q1973", "label": "British Columbia", "isTarget": false },
+    { "id": "wd:Q22514936", "label": "Clover Point", "isTarget": false }
+  ],
+  "edges": [
+    { "id": "e1", "nodeA": "wd:Q867627", "nodeB": "wd:Q2132" },
+    { "id": "e2", "nodeA": "wd:Q170479", "nodeB": "wd:Q2132" },
+    { "id": "e3", "nodeA": "wd:Q867627", "nodeB": "wd:Q1973" },
+    { "id": "e4", "nodeA": "wd:Q1973", "nodeB": "wd:Q2132" },
+    { "id": "e5", "nodeA": "wd:Q867627", "nodeB": "wd:Q22514936" },
+    { "id": "e6", "nodeA": "wd:Q22514936", "nodeB": "wd:Q2132" },
+    { "id": "e7", "nodeA": "wd:Q170479", "nodeB": "wd:Q1973" }
+  ]
+}
