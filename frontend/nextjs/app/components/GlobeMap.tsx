@@ -113,7 +113,7 @@ const MAP_STYLE = {
     'space-color': 'rgb(2, 2, 8)',
     'star-intensity': 0.0,
   },
-} satisfies StyleSpecification;
+};
 
 function PinPopup({ pin }: { pin: CityPin }) {
   return (
@@ -222,7 +222,7 @@ export default function GlobeMap() {
 
       <Map
         mapLib={import('maplibre-gl')}
-        mapStyle={MAP_STYLE}
+        mapStyle={MAP_STYLE as unknown as StyleSpecification}
         initialViewState={{ longitude: topCity.lng, latitude: topCity.lat, zoom: targetZoom }}
         onLoad={handleMapLoad}
         style={{ width: '100%', height: '100%' }}
