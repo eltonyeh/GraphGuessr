@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import dynamic from 'next/dynamic';
+import type { Map as MaplibreMap, StyleSpecification } from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
 
 const Map    = dynamic(() => import('react-map-gl/maplibre').then((m) => m.Map),    { ssr: false });
@@ -112,7 +113,7 @@ const MAP_STYLE = {
     'space-color': 'rgb(2, 2, 8)',
     'star-intensity': 0.0,
   },
-} as any;
+} satisfies StyleSpecification;
 
 function PinPopup({ pin }: { pin: CityPin }) {
   return (
@@ -133,6 +134,7 @@ function PinPopup({ pin }: { pin: CityPin }) {
         boxShadow:      '0 8px 32px rgba(0,0,0,0.6)',
       }}
     >
+      {/* eslint-disable-next-line @next/next/no-img-element */}
       <img
         src={pin.imageUrl}
         alt={pin.name}
@@ -163,7 +165,7 @@ function PinPopup({ pin }: { pin: CityPin }) {
 }
 
 export default function GlobeMap() {
-  const mapRef     = useRef<any>(null);
+  const mapRef     = useRef<MaplibreMap | null>(null);
   const isFirstFly = useRef(true);
 
   const [example,    setExample]    = useState<ExampleKey>('global');
@@ -182,7 +184,7 @@ export default function GlobeMap() {
     mapRef.current.flyTo({ center: [topCity.lng, topCity.lat], zoom: targetZoom, duration, essential: true });
   }, [example, mapLoaded]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const handleMapLoad = useCallback((evt: any) => {
+  const handleMapLoad = useCallback((evt: { target: MaplibreMap }) => {
     mapRef.current = evt.target;
     evt.target.getCanvas().style.mixBlendMode = 'lighten';
     setMapLoaded(true);
