@@ -8,12 +8,15 @@ WORKDIR /usr/src/app
 
 FROM base AS dev
 
-# Copy app source
-COPY ./nextjs /usr/src/app
+# Copy manifests first so the install layer is cached separately from source
+COPY ./nextjs/package.json ./nextjs/yarn.lock ./
 
-# Install dependencies and build the app
-RUN yarn install && \
-    yarn run lint && \
+RUN yarn install
+
+# Copy the rest of the source and build
+COPY ./nextjs .
+
+RUN yarn run lint && \
     yarn run build
 
 # command for development
