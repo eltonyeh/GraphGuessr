@@ -1,5 +1,6 @@
 from fastapi import APIRouter
 import logging
+from routes.example import graph_example
 
 from models.schemas import TestData, UserMessage, PromptResponse
 
@@ -23,7 +24,7 @@ async def receive_prompt(user_msg: UserMessage):
     results = "knowledge graph results from Wikidata"
 
     # 3. Build graph
-    graph = "we should render a graph here"
+    graph = graph_example
 
     # 4. LLM explanation
     answer = "Whatever. Let me guess... Zurich!"

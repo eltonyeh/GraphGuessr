@@ -4,6 +4,8 @@ import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import ResultBlock from '../components/ResultBlock';
 import GlobeMap from '../components/GlobeMap';
+import KnowledgeGraph from '../components/KnowledgeGraph';
+
 import { API_URL } from '../config';
 
 type Response = {
@@ -70,7 +72,10 @@ export default function ResultsPage() {
         <div className="w-px shrink-0" style={{ background: '#1e1e3a' }} />
 
         <div className="w-1/2 overflow-y-auto p-8 bg-gray-100">
-          {error && (
+          {response?.graph && (
+            <KnowledgeGraph graph={response.graph} />
+          )}
+          {/* {error && (
             <div className="rounded-lg bg-red-50 p-3 text-red-700 mb-4">
               {error}
             </div>
@@ -87,7 +92,7 @@ export default function ResultsPage() {
                 </div>
               </div>
             )
-          )}
+          )} */}
         </div>
       </div>
     </div>
