@@ -16,5 +16,4 @@ class PromptResponse(BaseModel):
     received_message: str
     sparql: str
     candidates: str
-    answer: str
     status: str
