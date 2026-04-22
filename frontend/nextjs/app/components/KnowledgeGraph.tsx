@@ -8,7 +8,7 @@ import * as d3 from 'd3';
 type GraphNode = { id: string; label: string; isTarget?: boolean; degree: number; x?: number; y?: number; fx?: number | null; fy?: number | null; };
 type GraphLink = { id: number; nodeA: string; nodeB: string; source: GraphNode; target: GraphNode; };
 type RawGraphData = { nodes: { id: string; label: string; isTarget?: boolean; }[]; edges: { nodeA: string; nodeB: string; }[]; };
-interface KnowledgeGraphProps { graph: string; }
+interface KnowledgeGraphProps { graph:  RawGraphData | string; }
 
 export default function KnowledgeGraph({ graph }: KnowledgeGraphProps) {
   const containerRef = useRef<HTMLDivElement>(null);
@@ -29,9 +29,7 @@ export default function KnowledgeGraph({ graph }: KnowledgeGraphProps) {
       .style('box-shadow', '0 4px 15px rgba(45, 50, 80, 0.1)')
       .style('pointer-events', 'none').style('z-index', '1000').style('max-width', '250px');
 
-    const graphData = JSON.parse(graph) as RawGraphData;
-    if (!graphData) return;
-
+    const graphData: RawGraphData = typeof graph === 'string' ? JSON.parse(graph) : graph;
     const nodes: GraphNode[] = graphData.nodes.map((d) => ({ ...d, degree: 0 }));
     const links: GraphLink[] = graphData.edges.map((d, i) => ({ id: i, nodeA: d.nodeA, nodeB: d.nodeB, source: d.nodeA as unknown as GraphNode, target: d.nodeB as unknown as GraphNode }));
 

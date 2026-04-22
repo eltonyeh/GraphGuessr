@@ -15,6 +15,6 @@ class UserMessage(BaseModel):
 class PromptResponse(BaseModel):
     received_message: str
     sparql: str
-    graph: str
+    candidates: str
     answer: str
     status: str

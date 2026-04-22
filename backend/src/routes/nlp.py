@@ -1,6 +1,7 @@
 from fastapi import APIRouter
 import logging
-from routes.example import graph_example
+from routes.example import example_data
+import json
 
 from models.schemas import TestData, UserMessage, PromptResponse
 
@@ -24,7 +25,7 @@ async def receive_prompt(user_msg: UserMessage):
     results = "knowledge graph results from Wikidata"
 
     # 3. Build graph
-    graph = graph_example
+    candidates = json.dumps(example_data)
 
     # 4. LLM explanation
     answer = "Whatever. Let me guess... Zurich!"
@@ -33,7 +34,7 @@ async def receive_prompt(user_msg: UserMessage):
     return PromptResponse(
         received_message=user_msg.message,
         sparql=sparql,
-        graph=graph,
+        candidates=candidates,
         answer=answer,
         status="test"
     )
