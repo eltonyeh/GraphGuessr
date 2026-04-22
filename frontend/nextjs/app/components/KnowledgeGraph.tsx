@@ -1,12 +1,7 @@
 'use client';
-interface KnowledgeGraphProps {
-  graph: string;
-}
 
 import { useEffect, useRef } from 'react';
 import * as d3 from 'd3';
-
-/** ---------- Types ---------- */
 
 type GraphNode = {
   id: string;
@@ -39,7 +34,9 @@ type RawGraphData = {
   }[];
 };
 
-/** ---------- Component ---------- */
+interface KnowledgeGraphProps {
+  graph: string;
+}
 
 export default function KnowledgeGraph({ graph }: KnowledgeGraphProps) {
   const containerRef = useRef<HTMLDivElement>(null);
@@ -57,22 +54,21 @@ export default function KnowledgeGraph({ graph }: KnowledgeGraphProps) {
       .append('div')
       .style('position', 'absolute')
       .style('opacity', 0)
-      .style('background', '#fff')
-      .style('padding', '8px')
-      .style('border-radius', '6px')
-      .style('font-size', '12px')
-      .style('pointer-events', 'none');
-    
-      const graphData = JSON.parse(graph) as RawGraphData;
-      if (!graphData) return;
+      .style('background', '#ffffff')
+      .style('padding', '12px')
+      .style('border', '1px solid #676f9d')
+      .style('border-radius', '8px')
+      .style('font-family', 'sans-serif')
+      .style('color', '#2d3250')
+      .style('box-shadow', '0 4px 15px rgba(45, 50, 80, 0.1)')
+      .style('pointer-events', 'none')
+      .style('z-index', '1000')
+      .style('max-width', '250px');
 
-    /** ---------- Prepare data ---------- */
+    const graphData = JSON.parse(graph) as RawGraphData;
+    if (!graphData) return;
 
-    const nodes: GraphNode[] = graphData.nodes.map((d) => ({
-      ...d,
-      degree: 0,
-    }));
-
+    const nodes: GraphNode[] = graphData.nodes.map((d) => ({ ...d, degree: 0 }));
     const links: GraphLink[] = graphData.edges.map((d, i) => ({
       id: i,
       nodeA: d.nodeA,
@@ -81,12 +77,9 @@ export default function KnowledgeGraph({ graph }: KnowledgeGraphProps) {
       target: d.nodeB as unknown as GraphNode,
     }));
 
-    const targetNode = nodes.find((n) => n.isTarget);
-    const targetId = targetNode?.id;
-
+    const targetNodeObj = nodes.find((n) => n.isTarget);
+    const targetId = targetNodeObj ? targetNodeObj.id : null;
     const wikiCache: Record<string, string> = {};
-
-    /** ---------- Degree ---------- */
 
     links.forEach((l) => {
       const s = nodes.find((n) => n.id === l.nodeA);
@@ -99,44 +92,31 @@ export default function KnowledgeGraph({ graph }: KnowledgeGraphProps) {
     const maxDegree = d3.max(nonTarget, (d) => d.degree) || 1;
     const minDegree = d3.min(nonTarget, (d) => d.degree) || 1;
 
-    const radiusScale = d3
-      .scaleLinear()
-      .domain([minDegree, maxDegree])
-      .range([6, 14]);
-
-    /** ---------- SVG ---------- */
+    const radiusScale = d3.scaleLinear().domain([minDegree, maxDegree]).range([6, 14]);
 
     const svg = container
       .append('svg')
       .attr('width', width)
-      .attr('height', height);
-
-    /** ---------- Simulation ---------- */
+      .attr('height', height)
+      .style('background', 'transparent')
+      .style('border', 'none')
+      .style('box-shadow', 'none')
+      .style('outline', 'none');
 
     const simulation = d3
       .forceSimulation<GraphNode>(nodes)
-      .force(
-        'link',
-        d3
-          .forceLink<GraphNode, GraphLink>(links)
-          .id((d) => d.id)
-          .distance(120)
-      )
+      .force('link', d3.forceLink<GraphNode, GraphLink>(links).id((d) => d.id).distance(120))
       .force('charge', d3.forceManyBody().strength(-400))
       .force('center', d3.forceCenter(width / 2, height / 2));
 
-    /** ---------- Links ---------- */
-
     const link = svg
       .append('g')
-      .attr('stroke', '#aaa')
-      .attr('stroke-opacity', 0.6)
+      .attr('stroke', '#676f9d')
+      .attr('stroke-opacity', 0.5)
       .selectAll<SVGLineElement, GraphLink>('line')
       .data(links)
       .join('line')
       .attr('stroke-width', 2);
-
-    /** ---------- Drag ---------- */
 
     const drag = d3
       .drag<SVGGElement, GraphNode>()
@@ -155,115 +135,148 @@ export default function KnowledgeGraph({ graph }: KnowledgeGraphProps) {
         d.fy = null;
       });
 
-    /** ---------- Nodes ---------- */
-
     const node = svg
       .append('g')
       .selectAll<SVGGElement, GraphNode>('g')
       .data(nodes)
       .join('g')
+      .style('cursor', 'pointer')
       .call(drag);
 
     node
       .append('circle')
       .attr('r', (d) => (d.isTarget ? 16 : radiusScale(d.degree)))
-      .attr('fill', (d) => (d.isTarget ? '#6A7BA2' : '#FFDFDE'))
-      .attr('stroke', '#fff')
-      .attr('stroke-width', 2);
+      .attr('fill', (d) => (d.isTarget ? '#f9b17a' : '#676f9d'));
 
-    node
+    const labelGroup = node.append('g');
+
+    labelGroup
       .append('text')
       .text((d) => d.label)
       .attr('y', (d) => (d.isTarget ? 16 : radiusScale(d.degree)) + 5)
-      .attr('font-size', '10px');
+      .attr('dominant-baseline', 'hanging')
+      .attr('text-anchor', 'middle')
+      .style('font-family', 'sans-serif')
+      .style('font-size', '11px')
+      .style('font-weight', '600')
+      .style('fill', '#2d3250')
+      .style('pointer-events', 'none')
+      .style('stroke', '#ffffff')
+      .style('stroke-width', '4px')
+      .style('stroke-linejoin', 'round')
+      .style('opacity', '0.9');
 
-    /** ---------- Shortest Path ---------- */
+    labelGroup
+      .append('text')
+      .text((d) => d.label)
+      .attr('y', (d) => (d.isTarget ? 16 : radiusScale(d.degree)) + 5)
+      .attr('dominant-baseline', 'hanging')
+      .attr('text-anchor', 'middle')
+      .style('font-family', 'sans-serif')
+      .style('font-size', '11px')
+      .style('font-weight', '600')
+      .style('fill', '#2d3250')
+      .style('pointer-events', 'none');
 
-    function getShortestPaths(startId: string) {
+    function getShortestPathsToTarget(startNodeId: string) {
       if (!targetId) return { nodes: new Set<string>(), links: new Set<number>() };
+      if (startNodeId === targetId) return { nodes: new Set([startNodeId]), links: new Set<number>() };
 
-      const queue: string[][] = [[startId]];
-      const visited = new Set<string>([startId]);
+      const queue: string[][] = [[startNodeId]];
+      const distances = new Map<string, number>();
+      distances.set(startNodeId, 0);
+
+      let shortestPathLength = Infinity;
+      const validPaths: string[][] = [];
+
+      while (queue.length > 0) {
+        const path = queue.shift()!;
+        const currentNode = path[path.length - 1];
+        const currentDist = path.length - 1;
+
+        if (currentDist >= shortestPathLength) continue;
+
+        const neighbors = links.filter((l) => l.source.id === currentNode || l.target.id === currentNode);
+
+        for (const l of neighbors) {
+          const nextNode = l.source.id === currentNode ? l.target.id : l.source.id;
+
+          if (nextNode === targetId) {
+            shortestPathLength = currentDist + 1;
+            validPaths.push([...path, nextNode]);
+          } else {
+            const knownDist = distances.get(nextNode);
+            if (knownDist === undefined || currentDist + 1 <= knownDist) {
+              distances.set(nextNode, currentDist + 1);
+              queue.push([...path, nextNode]);
+            }
+          }
+        }
+      }
 
       const pathNodes = new Set<string>();
       const pathLinks = new Set<number>();
 
-      while (queue.length) {
-        const path = queue.shift()!;
-        const current = path[path.length - 1];
-
-        if (current === targetId) {
-          path.forEach((n, i) => {
-            pathNodes.add(n);
-            if (i < path.length - 1) {
-              const l = links.find(
-                (l) =>
-                  (l.source.id === path[i] && l.target.id === path[i + 1]) ||
-                  (l.source.id === path[i + 1] && l.target.id === path[i])
-              );
-              if (l) pathLinks.add(l.id);
-            }
-          });
-          continue;
-        }
-
-        const neighbors = links.filter(
-          (l) => l.source.id === current || l.target.id === current
-        );
-
-        neighbors.forEach((l) => {
-          const next =
-            l.source.id === current ? l.target.id : l.source.id;
-
-          if (!visited.has(next)) {
-            visited.add(next);
-            queue.push([...path, next]);
+      for (const path of validPaths) {
+        for (let i = 0; i < path.length; i++) {
+          pathNodes.add(path[i]);
+          if (i < path.length - 1) {
+            const n1 = path[i];
+            const n2 = path[i + 1];
+            const linkObj = links.find(
+              (l) => (l.source.id === n1 && l.target.id === n2) || (l.source.id === n2 && l.target.id === n1)
+            );
+            if (linkObj) pathLinks.add(linkObj.id);
           }
-        });
+        }
       }
 
       return { nodes: pathNodes, links: pathLinks };
     }
 
-    /** ---------- Events ---------- */
-
     node.on('mouseover', function (event, d) {
-      const path = getShortestPaths(d.id);
+      const pathData = getShortestPathsToTarget(d.id);
 
-      node.attr('opacity', (n) => (path.nodes.has(n.id) ? 1 : 0.2));
+      node.attr('opacity', (n) => (pathData.nodes.has(n.id) ? 1 : 0.2));
 
       link
-        .attr('stroke-opacity', (l) => (path.links.has(l.id) ? 1 : 0.1))
-        .attr('stroke', (l) => (path.links.has(l.id) ? '#6A7BA2' : '#aaa'));
+        .attr('stroke-opacity', (l) => (pathData.links.has(l.id) ? 1 : 0.1))
+        .attr('stroke', (l) => (pathData.links.has(l.id) ? '#f9b17a' : '#676f9d'))
+        .attr('stroke-width', (l) => (pathData.links.has(l.id) ? 3 : 2));
 
       const qid = d.id.replace('wd:', '');
+      const [x, y] = d3.pointer(event, containerRef.current);
 
       tooltip
         .style('opacity', 1)
-        .html(`<b>${d.label}</b><br/>Loading...`)
-        .style('left', event.offsetX + 10 + 'px')
-        .style('top', event.offsetY + 'px');
+        .html(`<div style="font-weight:700;margin-bottom:4px;">${d.label}</div><div style="font-size:11px;color:#676f9d;">Loading...</div>`)
+        .style('left', `${x + 20}px`)
+        .style('top', `${y - 10}px`);
 
       if (wikiCache[qid]) {
-        tooltip.html(`<b>${d.label}</b><br/>${wikiCache[qid]}`);
+        tooltip.html(`<div style="font-weight:700;margin-bottom:4px;">${d.label}</div><div style="font-size:11px;color:#424769;line-height:1.4;">${wikiCache[qid]}</div>`);
       } else {
-        fetch(
-          `https://www.wikidata.org/w/api.php?action=wbgetentities&ids=${qid}&props=descriptions&languages=en&format=json&origin=*`
-        )
+        fetch(`https://www.wikidata.org/w/api.php?action=wbgetentities&ids=${qid}&props=descriptions&languages=en&format=json&origin=*`)
           .then((res) => res.json())
           .then((data) => {
-            const desc =
-              data.entities[qid]?.descriptions?.en?.value ||
-              'No description';
+            const desc = data.entities[qid]?.descriptions?.en?.value || 'No detailed description available on Wikidata.';
             wikiCache[qid] = desc;
-            tooltip.html(`<b>${d.label}</b><br/>${desc}`);
+            tooltip.html(`<div style="font-weight:700;margin-bottom:4px;">${d.label}</div><div style="font-size:11px;color:#424769;line-height:1.4;">${desc}</div>`);
+          })
+          .catch(() => {
+            tooltip.html(`<div style="font-weight:700;margin-bottom:4px;">${d.label}</div><div style="font-size:11px;color:#424769;">Failed to connect.</div>`);
           });
       }
     });
 
+    node.on('mousemove', function (event) {
+      const [x, y] = d3.pointer(event, containerRef.current);
+      tooltip.style('left', `${x + 20}px`).style('top', `${y - 10}px`);
+    });
+
     node.on('mouseout', () => {
       node.attr('opacity', 1);
-      link.attr('stroke-opacity', 0.6).attr('stroke', '#aaa');
+      link.attr('stroke-opacity', 0.5).attr('stroke', '#676f9d').attr('stroke-width', 2);
       tooltip.style('opacity', 0);
     });
 
@@ -271,8 +284,6 @@ export default function KnowledgeGraph({ graph }: KnowledgeGraphProps) {
       const qid = d.id.replace('wd:', '');
       window.open(`https://www.wikidata.org/wiki/${qid}`, '_blank');
     });
-
-    /** ---------- Tick ---------- */
 
     simulation.on('tick', () => {
       link
@@ -283,12 +294,12 @@ export default function KnowledgeGraph({ graph }: KnowledgeGraphProps) {
 
       node.attr('transform', (d) => `translate(${d.x},${d.y})`);
     });
-  
 
     return () => {
+      simulation.stop();
       container.selectAll('*').remove();
     };
   }, [graph]);
 
-  return <div ref={containerRef} className="relative" />;
+  return <div ref={containerRef} className="w-full h-full flex justify-center items-center relative" />;
 }
