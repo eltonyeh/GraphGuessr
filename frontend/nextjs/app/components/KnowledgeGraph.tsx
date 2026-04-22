@@ -70,7 +70,7 @@ export default function KnowledgeGraph({ graph }: KnowledgeGraphProps) {
       .on('drag', (event, d) => { d.fx = event.x; d.fy = event.y; })
       .on('end', (event, d) => { if (!event.active) simulation.alphaTarget(0); d.fx = null; d.fy = null; });
 
-    const node = svg.append('g').selectAll('g').data(nodes).join('g').style('cursor', 'pointer').call(drag);
+    const node = svg.append('g').selectAll<SVGGElement, GraphNode>('g').data(nodes).join('g').style('cursor', 'pointer') .call(drag);
 
     node.append('circle').attr('r', (d) => (d.isTarget ? 20 : radiusScale(d.degree)))
       .attr('fill', (d) => (d.isTarget ? '#f9b17a' : '#676f9d'));

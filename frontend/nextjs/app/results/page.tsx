@@ -6,9 +6,49 @@ import GlobeMap, { CityPin } from '../components/GlobeMap';
 import KnowledgeGraph from '../components/KnowledgeGraph';
 
 // Cape Town Graph
-const capeTownGraph = JSON.stringify({
+const capeTownGraph1 = JSON.stringify({
   nodes: [
-    { id: "wd:Q5465", label: "Cape Town", isTarget: true },
+    { id: "wd:Q5465", label: "Cape Town1", isTarget: true },
+    { id: "wd:Q1185115", label: "City of Cape Town" },
+    { id: "wd:Q1718867", label: "Lion's Head" },
+    { id: "wd:Q531909", label: "Table Bay" },
+    { id: "wd:Q3642248", label: "Green Point Lighthouse" },
+    { id: "wd:Q192493", label: "Robben Island" },
+    { id: "wd:Q3643705", label: "Robben Island Lighthouse" },
+    { id: "wd:Q227807", label: "South African Astronomical Observatory" },
+    { id: "wd:Q213360", label: "Table Mountain" }
+  ],
+  edges: [
+    { nodeA: "wd:Q1718867", nodeB: "wd:Q5465" }, { nodeA: "wd:Q531909", nodeB: "wd:Q5465" },
+    { nodeA: "wd:Q3642248", nodeB: "wd:Q1185115" }, { nodeA: "wd:Q192493", nodeB: "wd:Q1185115" },
+    { nodeA: "wd:Q3643705", nodeB: "wd:Q1185115" }, { nodeA: "wd:Q227807", nodeB: "wd:Q1185115" },
+    { nodeA: "wd:Q213360", nodeB: "wd:Q1185115" }, { nodeA: "wd:Q1185115", nodeB: "wd:Q5465" }
+  ]
+});
+
+const capeTownGraph2 = JSON.stringify({
+  nodes: [
+    { id: "wd:Q5465", label: "Cape Town2", isTarget: true },
+    { id: "wd:Q1185115", label: "City of Cape Town" },
+    { id: "wd:Q1718867", label: "Lion's Head" },
+    { id: "wd:Q531909", label: "Table Bay" },
+    { id: "wd:Q3642248", label: "Green Point Lighthouse" },
+    { id: "wd:Q192493", label: "Robben Island" },
+    { id: "wd:Q3643705", label: "Robben Island Lighthouse" },
+    { id: "wd:Q227807", label: "South African Astronomical Observatory" },
+    { id: "wd:Q213360", label: "Table Mountain" }
+  ],
+  edges: [
+    { nodeA: "wd:Q1718867", nodeB: "wd:Q5465" }, { nodeA: "wd:Q531909", nodeB: "wd:Q5465" },
+    { nodeA: "wd:Q3642248", nodeB: "wd:Q1185115" }, { nodeA: "wd:Q192493", nodeB: "wd:Q1185115" },
+    { nodeA: "wd:Q3643705", nodeB: "wd:Q1185115" }, { nodeA: "wd:Q227807", nodeB: "wd:Q1185115" },
+    { nodeA: "wd:Q213360", nodeB: "wd:Q1185115" }, { nodeA: "wd:Q1185115", nodeB: "wd:Q5465" }
+  ]
+});
+
+const capeTownGraph3 = JSON.stringify({
+  nodes: [
+    { id: "wd:Q5465", label: "Cape Town3", isTarget: true },
     { id: "wd:Q1185115", label: "City of Cape Town" },
     { id: "wd:Q1718867", label: "Lion's Head" },
     { id: "wd:Q531909", label: "Table Bay" },
@@ -31,24 +71,35 @@ const CANDIDATES: CityPin[] = [
     id: 1, name: 'Cape Town', lat: -33.9249, lng: 18.4241, probability: 82,
     label: 'Cape Town (82%)', description: 'Capital of South Africa', imageUrl: '', wikiUrl: '',
     summary: 'High confidence based on your description of a flat-topped mountain overlooking a bay, combined with a highly recognizable coastal prison island nearby. The convergence of oceanic currents also matches the climate details you provided, strongly pointing toward the Western Cape region.',
-    graph: capeTownGraph
+    graph: capeTownGraph1
   },
   {
     id: 2, name: 'Sydney', lat: -33.8688, lng: 151.2093, probability: 12,
     label: 'Sydney (12%)', description: 'Capital of New South Wales', imageUrl: '', wikiUrl: '',
     summary: 'Secondary match. While the coastal elements and prominent bays align somewhat with your input, the lack of specific mountainous topography in your description reduces the likelihood.',
-    graph: capeTownGraph
+    graph: capeTownGraph2
   },
   {
     id: 3, name: 'San Francisco', lat: 37.7749, lng: -122.4194, probability: 6,
     label: 'San Francisco (6%)', description: 'Cultural center in California', imageUrl: '', wikiUrl: '',
     summary: 'Lower probability. The presence of a bay and prison island (Alcatraz) share similarities, but architectural cues heavily differ.',
-    graph: capeTownGraph
+    graph: capeTownGraph3
   },
 ];
 
+type Position = {
+  x: number;
+  y: number;
+};
+
+type DraggablePanelProps = {
+  children: React.ReactNode;
+  initialPosition: Position;
+  className?: string;
+};
+
 // --- Simple Draggable Wrapper ---
-function DraggablePanel({ children, initialPosition, className }: any) {
+function DraggablePanel({ children, initialPosition, className }: DraggablePanelProps) {
   const [pos, setPos] = useState(initialPosition);
   const dragRef = useRef<{ startX: number; startY: number } | null>(null);
 
@@ -181,7 +232,7 @@ export default function ResultsPage() {
             ⎈
           </button>
         ) : (
-          <DraggablePanel initialPosition={{ x: window?.innerWidth - 500 || 800, y: 150 }} className="z-10">
+          <DraggablePanel initialPosition={{ x: 500, y: 150 }} className="z-10">
             <div className="flex flex-col overflow-hidden rounded-[24px] border border-[#676f9d]/30 bg-[#2d3250]/95 backdrop-blur-xl shadow-[0_12px_40px_rgba(0,0,0,0.3)] resize-both min-w-[300px] min-h-[300px]" style={{ width: '450px', height: '400px' }}>
 
               <div className="flex items-center justify-between border-b border-[#676f9d]/30 bg-[#424769]/50 px-5 py-3 pt-6">
