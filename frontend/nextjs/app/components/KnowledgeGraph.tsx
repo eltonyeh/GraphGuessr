@@ -3,8 +3,6 @@
 import { useEffect, useRef } from 'react';
 import * as d3 from 'd3';
 
-// ... (Keep existing Type definitions for GraphNode, GraphLink, RawGraphData, KnowledgeGraphProps) ...
-
 type GraphNode = { id: string; label: string; isTarget?: boolean; degree: number; x?: number; y?: number; fx?: number | null; fy?: number | null; };
 type GraphLink = { id: number; nodeA: string; nodeB: string; source: GraphNode; target: GraphNode; };
 type RawGraphData = { nodes: { id: string; label: string; isTarget?: boolean; }[]; edges: { nodeA: string; nodeB: string; }[]; };
@@ -51,16 +49,31 @@ export default function KnowledgeGraph({ graph }: KnowledgeGraphProps) {
     const svg = container.append('svg')
       .attr('width', '100%')
       .attr('height', '100%')
-      .attr('viewBox', `0 0 ${width} ${height}`) // Makes it scale and center perfectly when resized
-      .style('background', '#f4f5f7') // Pale white/gray background
-      .style('border', 'none').style('outline', 'none');
+      .attr('viewBox', `0 0 ${width} ${height}`)
+      .style('background', '#f4f5f7')
+      .style('border', 'none').style('outline', 'none')
+      .style('cursor', 'grab');
+
+    // Create an inner group that will handle the semantic zooming/panning
+    const innerGroup = svg.append('g');
+
+    // Setup D3 Zoom
+    const zoom = d3.zoom<SVGSVGElement, unknown>()
+      .scaleExtent([0.1, 4]) // Allow zooming out to 10% and in to 400%
+      .on('zoom', (event) => {
+        innerGroup.attr('transform', event.transform);
+      });
+
+    // Attach zoom behavior to the main SVG
+    svg.call(zoom);
 
     const simulation = d3.forceSimulation<GraphNode>(nodes)
       .force('link', d3.forceLink<GraphNode, GraphLink>(links).id((d) => d.id).distance(140))
       .force('charge', d3.forceManyBody().strength(-500))
       .force('center', d3.forceCenter(width / 2, height / 2));
 
-    const link = svg.append('g').attr('stroke', '#676f9d').attr('stroke-opacity', 0.5)
+    // Append everything to innerGroup instead of SVG so it zooms together
+    const link = innerGroup.append('g').attr('stroke', '#676f9d').attr('stroke-opacity', 0.5)
       .selectAll('line').data(links).join('line').attr('stroke-width', 2);
 
     const drag = d3.drag<SVGGElement, GraphNode>()
@@ -68,7 +81,7 @@ export default function KnowledgeGraph({ graph }: KnowledgeGraphProps) {
       .on('drag', (event, d) => { d.fx = event.x; d.fy = event.y; })
       .on('end', (event, d) => { if (!event.active) simulation.alphaTarget(0); d.fx = null; d.fy = null; });
 
-    const node = svg.append('g').selectAll<SVGGElement, GraphNode>('g').data(nodes).join('g').style('cursor', 'pointer') .call(drag);
+    const node = innerGroup.append('g').selectAll<SVGGElement, GraphNode>('g').data(nodes).join('g').style('cursor', 'pointer').call(drag);
 
     node.append('circle').attr('r', (d) => (d.isTarget ? 20 : radiusScale(d.degree)))
       .attr('fill', (d) => (d.isTarget ? '#f9b17a' : '#676f9d'));
@@ -83,7 +96,6 @@ export default function KnowledgeGraph({ graph }: KnowledgeGraphProps) {
       .attr('y', (d) => (d.isTarget ? 20 : radiusScale(d.degree)) + 6).attr('dominant-baseline', 'hanging').attr('text-anchor', 'middle')
       .style('font-family', 'sans-serif').style('font-size', '12px').style('font-weight', '700').style('fill', '#2d3250').style('pointer-events', 'none');
 
-    // ... (Keep existing getShortestPathsToTarget function) ...
     function getShortestPathsToTarget(startNodeId: string) {
       if (!targetId) return { nodes: new Set<string>(), links: new Set<number>() };
       if (startNodeId === targetId) return { nodes: new Set([startNodeId]), links: new Set<number>() };

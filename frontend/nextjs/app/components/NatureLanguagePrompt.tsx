@@ -30,7 +30,7 @@ export default function NatureLanguagePrompt({
         id="observation"
         value={value}
         onChange={(e) => onChange(e.target.value)}
-        placeholder="e.g., I am near an airport, people are speaking Swiss German, and the signs point to Kloten..."
+        placeholder="I am near an airport, people are speaking Swiss German, and the signs point to Kloten..."
         className="mb-8 min-h-[280px] w-full resize-none rounded-2xl border border-[#676f9d]/20 bg-[#ffffff] p-5 text-base leading-relaxed text-[#2d3250] placeholder-[#676f9d]/40 transition-all duration-200 focus:border-[#f9b17a] focus:outline-none focus:ring-4 focus:ring-[#f9b17a]/10"
       />
 

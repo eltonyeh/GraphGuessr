@@ -24,8 +24,9 @@ export type CityPin = {
 
 interface GlobeMapProps {
   pins: CityPin[];
-  activePinId: number;
+  activePinId: number | null;
   onPinClick: (pin: CityPin) => void;
+  onMapClick: () => void;
 }
 
 const MAP_STYLE = 'https://basemaps.cartocdn.com/gl/positron-gl-style/style.json';
@@ -82,27 +83,41 @@ function PinPopup({ pin }: { pin: CityPin }) {
   );
 }
 
-export default function GlobeMap({ pins, activePinId, onPinClick }: GlobeMapProps) {
+export default function GlobeMap({ pins, activePinId, onPinClick, onMapClick }: GlobeMapProps) {
   const mapRef     = useRef<MaplibreMap | null>(null);
   const isFirstFly = useRef(true);
   const [mapLoaded,  setMapLoaded]  = useState(false);
   const [hoveredPin, setHoveredPin] = useState<number | null>(null);
 
-  const topCity = [...pins].reduce((best, c) => (c.probability > best.probability ? c : best));
-  const maxDist = Math.max(...pins.map((c) => haversineKm(topCity.lat, topCity.lng, c.lat, c.lng)));
-  const targetZoom = zoomForSpread(maxDist, topCity.lat);
+  const topCity = pins.length > 0 ? [...pins].reduce((best, c) => (c.probability > best.probability ? c : best)) : null;
 
+  // Handles the initial flight to fit all pins
   useEffect(() => {
-    if (!mapLoaded || !mapRef.current) return;
-    const duration = isFirstFly.current ? 2000 : 1500;
-    isFirstFly.current = false;
-    mapRef.current.flyTo({ center: [topCity.lng, topCity.lat], zoom: targetZoom, duration, essential: true });
-  }, [pins, mapLoaded, targetZoom, topCity.lat, topCity.lng]);
+    if (!mapLoaded || !mapRef.current || !topCity) return;
+    if (isFirstFly.current) {
+      const maxDist = Math.max(...pins.map((c) => haversineKm(topCity.lat, topCity.lng, c.lat, c.lng)));
+      const targetZoom = zoomForSpread(maxDist, topCity.lat);
+      mapRef.current.flyTo({ center: [topCity.lng, topCity.lat], zoom: targetZoom, duration: 2000, essential: true });
+      isFirstFly.current = false;
+    }
+  }, [mapLoaded, pins, topCity]);
+
+  // Handles flying to an active pin when selected via the list
+  useEffect(() => {
+    if (!mapLoaded || !mapRef.current || isFirstFly.current || !activePinId) return;
+    const pin = pins.find(p => p.id === activePinId);
+    if (pin) {
+      // Zoom level 8 is a great contextual city-level view
+      mapRef.current.flyTo({ center: [pin.lng, pin.lat], zoom: 8, duration: 1500, essential: true });
+    }
+  }, [activePinId, mapLoaded, pins]);
 
   const handleMapLoad = useCallback((evt: { target: MaplibreMap }) => {
     mapRef.current = evt.target;
     setMapLoaded(true);
   }, []);
+
+  if (!topCity) return null;
 
   return (
     <>
@@ -117,8 +132,9 @@ export default function GlobeMap({ pins, activePinId, onPinClick }: GlobeMapProp
         <Map
           mapLib={import('maplibre-gl')}
           mapStyle={MAP_STYLE}
-          initialViewState={{ longitude: topCity.lng, latitude: topCity.lat, zoom: targetZoom }}
+          initialViewState={{ longitude: topCity.lng, latitude: topCity.lat, zoom: 2 }}
           onLoad={handleMapLoad}
+          onClick={onMapClick} // Clicking the map background triggers the deselection
           style={{ width: '100%', height: '100%' }}
           attributionControl={false}
           maxPitch={0}
@@ -129,7 +145,6 @@ export default function GlobeMap({ pins, activePinId, onPinClick }: GlobeMapProp
             const isHovered = hoveredPin === pin.id;
             const isActive = activePinId === pin.id;
 
-            // All pins are Navy by default. Active pin is Orange.
             const pinColor = isActive ? '#f9b17a' : '#2d3250';
 
             return (
@@ -141,7 +156,10 @@ export default function GlobeMap({ pins, activePinId, onPinClick }: GlobeMapProp
                   }}
                   onMouseEnter={() => setHoveredPin(pin.id)}
                   onMouseLeave={() => setHoveredPin(null)}
-                  onClick={(e) => { e.stopPropagation(); onPinClick(pin); }}
+                  onClick={(e) => {
+                    e.stopPropagation(); // Prevents the Map background click from firing
+                    onPinClick(pin);
+                  }}
                 >
                   {(isHovered || isActive) && <PinPopup pin={pin} />}
 
