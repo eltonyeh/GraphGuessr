@@ -12,17 +12,17 @@ export default function NatureLanguagePrompt({
   onSubmit,
 }: NatureLanguagePromptProps) {
   return (
-    <div className="w-full max-w-3xl rounded-2xl border border-gray-200 bg-white p-7">
-      <h1 className="mb-2 text-2xl font-semibold text-gray-900">
+    <div className="w-full max-w-3xl rounded-[24px] border border-[#676f9d]/15 bg-[#ffffff] p-10 shadow-[0_8px_30px_rgb(66,71,105,0.06)]">
+      <h2 className="mb-2 text-2xl font-bold text-[#2d3250]">
         Describe what you observe
-      </h1>
-      <p className="mb-6 text-base text-gray-600">
+      </h2>
+      <p className="mb-8 text-base text-[#676f9d]">
         Enter what you see, hear, and feel in the scene.
       </p>
 
       <label
         htmlFor="observation"
-        className="mb-2 block text-sm font-semibold text-gray-900"
+        className="mb-3 block text-sm font-semibold text-[#424769]"
       >
         Observation input
       </label>
@@ -30,21 +30,21 @@ export default function NatureLanguagePrompt({
         id="observation"
         value={value}
         onChange={(e) => onChange(e.target.value)}
-        placeholder="Describe signs, language, weather, buildings, sounds, transport, atmosphere..."
-        className="mb-6 min-h-72 w-full resize-none rounded-xl border border-gray-300 p-4 text-base leading-relaxed text-gray-900 focus:border-gray-500 focus:outline-none"
+        placeholder="e.g., I am near an airport, people are speaking Swiss German, and the signs point to Kloten..."
+        className="mb-8 min-h-[280px] w-full resize-none rounded-2xl border border-[#676f9d]/20 bg-[#ffffff] p-5 text-base leading-relaxed text-[#2d3250] placeholder-[#676f9d]/40 transition-all duration-200 focus:border-[#f9b17a] focus:outline-none focus:ring-4 focus:ring-[#f9b17a]/10"
       />
 
-      <div className="flex justify-end gap-3">
+      <div className="flex justify-end gap-4">
         <button
           type="button"
-          className="rounded-lg border border-gray-300 bg-white px-5 py-3 text-base text-gray-900 hover:bg-gray-50"
+          className="rounded-full bg-transparent px-6 py-3 text-sm font-semibold text-[#676f9d] transition-colors hover:bg-[#676f9d]/5"
         >
           Transcribe
         </button>
         <button
           type="button"
           onClick={onSubmit}
-          className="rounded-lg border border-gray-900 bg-gray-900 px-5 py-3 text-base text-white hover:opacity-90"
+          className="rounded-full bg-[#f9b17a] px-10 py-3 text-sm font-bold text-[#2d3250] shadow-[0_4px_14px_rgba(249,177,122,0.4)] transition-transform hover:-translate-y-0.5 active:translate-y-0"
         >
           Send
         </button>

@@ -82,11 +82,16 @@ function PinPopup({ pin, theme }: { pin: CityPin, theme: ThemeKey }) {
         style={{ width: '100%', height: '120px', objectFit: 'cover', display: 'block' }}
         onError={(e) => { (e.currentTarget as HTMLImageElement).style.display = 'none'; }}
       />
-      <div style={{ padding: '12px' }}>
-        <p style={{ margin: 0, fontSize: '15px', fontWeight: 800, color: pin.color, letterSpacing: '0.01em' }}>
-          {pin.name}
-        </p>
-        <p style={{ margin: '6px 0 0', fontSize: '12px', lineHeight: '1.45', color: isDark ? '#ffffff' : '#2d3250' }}>
+      <div style={{ padding: '14px 12px' }}>
+        {/* Adjusted Title: High contrast text + colored dot indicator */}
+        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '6px' }}>
+          <div style={{ width: '8px', height: '8px', borderRadius: '50%', backgroundColor: pin.color, flexShrink: 0 }} />
+          <p style={{ margin: 0, fontSize: '15px', fontWeight: 800, color: isDark ? '#ffffff' : '#2d3250', letterSpacing: '0.01em' }}>
+            {pin.name}
+          </p>
+        </div>
+        {/* Adjusted Description: Softer colors for better hierarchy */}
+        <p style={{ margin: 0, fontSize: '12px', lineHeight: '1.45', color: isDark ? 'rgba(255,255,255,0.75)' : '#676f9d' }}>
           {pin.description}
         </p>
       </div>
@@ -104,7 +109,7 @@ export default function GlobeMap() {
   const isFirstFly = useRef(true);
 
   const [example,    setExample]    = useState<ExampleKey>('global');
-  const [theme,      setTheme]      = useState<ThemeKey>('dark');
+  const [theme,      setTheme]      = useState<ThemeKey>('light'); // Changed to default light
   const [mapLoaded,  setMapLoaded]  = useState(false);
   const [hoveredPin, setHoveredPin] = useState<string | null>(null);
 
