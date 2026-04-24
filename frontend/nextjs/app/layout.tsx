@@ -1,5 +1,6 @@
 import './globals.css';
 import { Inter } from 'next/font/google';
+import type { Metadata } from 'next';
 
 // Configure the font
 const inter = Inter({
@@ -22,3 +23,8 @@ export default function RootLayout({
     </html>
   );
 }
+
+export const metadata: Metadata = {
+  title: 'GraphGuessr | Location Intelligence Backed by Knowledge Graphs',
+  description: 'Describe your surroundings, and our AI will pinpoint your location using spatial knowledge graphs.',
+};

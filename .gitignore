@@ -1,2 +1,80 @@
+# =========================
+# Operating System Files
+# =========================
 .DS_Store
-__pycache__
+.AppleDouble
+.LSOverride
+Thumbs.db
+ehthumbs.db
+desktop.ini
+
+# =========================
+# IDEs and Editors
+# =========================
+# PyCharm / IntelliJ
+.idea/
+*.iws
+*.iml
+out/
+
+# VS Code
+.vscode/
+*.code-workspace
+
+# =========================
+# Python / Backend
+# =========================
+# Byte-compiled / optimized / DLL files
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Virtual Environments
+venv/
+env/
+ENV/
+.venv/
+.env/
+
+# Distribution / packaging
+dist/
+build/
+*.egg-info/
+
+# Pytest / Coverage
+.pytest_cache/
+.coverage
+htmlcov/
+
+# =========================
+# Next.js / Node.js Frontend
+# =========================
+# Dependencies
+frontend/nextjs/node_modules/
+node_modules/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# Next.js build output
+frontend/nextjs/.next/
+.next/
+
+# =========================
+# Environment Variables & Secrets
+# =========================
+# NEVER commit your actual API keys or secrets!
+.env
+.env.local
+.env.development.local
+.env.test.local
+.env.production.local
+*.pem
+
+# =========================
+# Logs and Databases
+# =========================
+*.log
+*.sqlite3
+*.db

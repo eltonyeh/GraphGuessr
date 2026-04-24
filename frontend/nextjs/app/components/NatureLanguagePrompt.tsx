@@ -1,52 +1,103 @@
 'use client';
 
-interface NatureLanguagePromptProps {
+import { useState, useEffect, useRef } from 'react';
+
+interface Props {
   value: string;
-  onChange: (value: string) => void;
+  onChange: (val: string) => void;
   onSubmit: () => void;
 }
 
-export default function NatureLanguagePrompt({
-  value,
-  onChange,
-  onSubmit,
-}: NatureLanguagePromptProps) {
+const PHRASES = [
+  "I see a red suspension bridge in the fog...",
+  "The street signs are written in Japanese...",
+  "There's a gothic cathedral in a large square...",
+  "It's a coastal city with steep, winding roads...",
+];
+
+export default function NatureLanguagePrompt({ value, onChange, onSubmit }: Props) {
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [placeholder, setPlaceholder] = useState('');
+  const [phraseIndex, setPhraseIndex] = useState(0);
+  const [isDeleting, setIsDeleting] = useState(false);
+
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
+
+  useEffect(() => {
+    if (value.length > 0) return;
+
+    const currentPhrase = PHRASES[phraseIndex];
+    const typingSpeed = isDeleting ? 30 : 60;
+
+    const timeout = setTimeout(() => {
+      if (!isDeleting && placeholder === currentPhrase) {
+        setTimeout(() => setIsDeleting(true), 2500);
+      } else if (isDeleting && placeholder === '') {
+        setIsDeleting(false);
+        setPhraseIndex((prev) => (prev + 1) % PHRASES.length);
+      } else {
+        setPlaceholder(currentPhrase.substring(0, placeholder.length + (isDeleting ? -1 : 1)));
+      }
+    }, typingSpeed);
+
+    return () => clearTimeout(timeout);
+  }, [placeholder, isDeleting, phraseIndex, value]);
+
+  useEffect(() => {
+    if (textareaRef.current) {
+      textareaRef.current.style.height = 'auto';
+      textareaRef.current.style.height = `${Math.min(textareaRef.current.scrollHeight, 150)}px`;
+    }
+  }, [value]);
+
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    if (e.key === 'Enter' && !e.shiftKey) {
+      e.preventDefault();
+      triggerSubmit();
+    }
+  };
+
+  const triggerSubmit = () => {
+    if (!value.trim()) return;
+    setIsSubmitting(true);
+    setTimeout(() => {
+      onSubmit();
+      setIsSubmitting(false);
+    }, 300);
+  };
+
   return (
-    <div className="w-full max-w-3xl rounded-[24px] border border-[#676f9d]/15 bg-[#ffffff] p-10 shadow-[0_8px_30px_rgb(66,71,105,0.06)]">
-      <h2 className="mb-2 text-2xl font-bold text-[#2d3250]">
-        Describe what you observe
-      </h2>
-      <p className="mb-8 text-base text-[#676f9d]">
-        Enter what you see, hear, and feel in the scene.
-      </p>
+    <div
+      className={`relative w-full transition-all duration-300 ease-out cursor-text ${
+        isSubmitting ? 'scale-[0.98] opacity-80' : 'scale-100 opacity-100'
+      }`}
+      onClick={() => textareaRef.current?.focus()}
+    >
+      <div className="relative flex items-end bg-[#424769] rounded p-1.5 pl-4 transition-colors duration-300 border border-[#2d3250] border-l-[6px] border-l-[#676f9d] hover:border-l-[#f9b17a] focus-within:border-l-[#f9b17a]">
+        <textarea
+          ref={textareaRef}
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+          onKeyDown={handleKeyDown}
+          placeholder={placeholder}
+          rows={1}
+          className="w-full resize-none bg-transparent py-3 pr-4 text-[16px] leading-relaxed text-[#ffffff] placeholder-[#a9b5df] focus:outline-none scrollbar-hide font-medium"
+          style={{ minHeight: '52px', maxHeight: '150px' }}
+        />
 
-      <label
-        htmlFor="observation"
-        className="mb-3 block text-sm font-semibold text-[#424769]"
-      >
-        Observation input
-      </label>
-      <textarea
-        id="observation"
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        placeholder="I am near an airport, people are speaking Swiss German, and the signs point to Kloten..."
-        className="mb-8 min-h-[280px] w-full resize-none rounded-2xl border border-[#676f9d]/20 bg-[#ffffff] p-5 text-base leading-relaxed text-[#2d3250] placeholder-[#676f9d]/40 transition-all duration-200 focus:border-[#f9b17a] focus:outline-none focus:ring-4 focus:ring-[#f9b17a]/10"
-      />
-
-      <div className="flex justify-end gap-4">
         <button
-          type="button"
-          className="rounded-full bg-transparent px-6 py-3 text-sm font-semibold text-[#676f9d] transition-colors hover:bg-[#676f9d]/5"
+          onClick={(e) => { e.stopPropagation(); triggerSubmit(); }}
+          disabled={!value.trim()}
+          className={`mb-1 shrink-0 flex h-10 w-10 items-center justify-center rounded transition-all duration-300 ${
+            value.trim() 
+              ? 'bg-[#f9b17a] text-[#2d3250] shadow-[0_4px_14px_rgba(249,177,122,0.3)] hover:brightness-110 active:scale-95' 
+              : 'bg-[#2d3250] text-[#676f9d] cursor-not-allowed'
+          }`}
         >
-          Transcribe
-        </button>
-        <button
-          type="button"
-          onClick={onSubmit}
-          className="rounded-full bg-[#f9b17a] px-10 py-3 text-sm font-bold text-[#2d3250] shadow-[0_4px_14px_rgba(249,177,122,0.4)] transition-transform hover:-translate-y-0.5 active:translate-y-0"
-        >
-          Send
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+            <line x1="12" y1="19" x2="12" y2="5"></line>
+            <polyline points="5 12 12 5 19 12"></polyline>
+          </svg>
         </button>
       </div>
     </div>
