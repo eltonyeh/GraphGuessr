@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import dynamic from 'next/dynamic';
-import type { Map as MaplibreMap } from 'maplibre-gl';
+import type { Map as MaplibreMap, MapMouseEvent } from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import MapKnowledgeGraph, { EnrichedGraph } from './MapKnowledgeGraph';
 import GraphLens from './GraphLens';
@@ -11,49 +11,31 @@ const Map    = dynamic(() => import('react-map-gl/maplibre').then((m) => m.Map),
 const Marker = dynamic(() => import('react-map-gl/maplibre').then((m) => m.Marker), { ssr: false });
 
 export type CityPin = {
-  id: number;
-  name: string;
-  lat: number;
-  lng: number;
-  probability: number;
-  label: string;
-  description: string;
-  imageUrl: string;
-  wikiUrl: string;
-  summary: string;
-  graph: string;
+  id: number; name: string; lat: number; lng: number; probability: number;
+  label: string; description: string; imageUrl: string; wikiUrl: string; summary: string; graph: string;
 };
 
 interface GlobeMapProps {
   pins: CityPin[];
   activePinId: number | null;
+  cameraTrigger: number;
   onPinClick: (pin: CityPin) => void;
   onMapClick: () => void;
-  // Per-pin-id enriched subgraph (nodes carry real lat/lng from Wikidata).
   enrichedGraphs?: Record<number, EnrichedGraph>;
 }
 
 const LENS_DIAMETER_PX = 264;
-// Fraction of the lens diameter the graph content fills; the rest is
-// padding inside the circle.
 const LENS_CONTENT_FRACTION = 0.333;
-// MapLibre's default tile size; used in the Mercator pixel-per-km math.
 const MAPLIBRE_TILE_SIZE = 512;
-// Zoom delta below which a lens starts to fade out (when main-map zoom is
-// within this many levels of the lens's own inner zoom, the lens fades).
 const LENS_FADE_RANGE = 1.0;
+const MAX_ZOOM = 16;
+const MIN_ZOOM = 1.5;
 
-// Computes the lens inner zoom so that the farthest node from the subgraph's
-// centroid (maxDistKm) fits within LENS_CONTENT_FRACTION * diameter pixels.
 function lensInnerZoom(maxDistKm: number, centerLat: number, diameterPx: number): number {
   const cosLat = Math.cos((centerLat * Math.PI) / 180);
-  // px-per-km at zoom z (Mercator, tile size T): T * 2^z / (40075 * cosLat)
-  // Solve for z such that maxDistKm * pxPerKm = LENS_CONTENT_FRACTION * D.
   const safeDist = Math.max(maxDistKm, 0.05);
-  const z = Math.log2(
-    (LENS_CONTENT_FRACTION * diameterPx * 40075 * cosLat) / (MAPLIBRE_TILE_SIZE * safeDist),
-  );
-  return Math.min(16, Math.max(2, z));
+  const z = Math.log2((LENS_CONTENT_FRACTION * diameterPx * 40075 * cosLat) / (MAPLIBRE_TILE_SIZE * safeDist));
+  return Math.min(MAX_ZOOM, Math.max(2, z));
 }
 
 const MAP_STYLE = 'https://basemaps.cartocdn.com/gl/positron-gl-style/style.json';
@@ -65,8 +47,6 @@ function haversineKm(lat1: number, lng1: number, lat2: number, lng2: number): nu
   const a = Math.sin(dLat / 2) ** 2 + Math.cos((lat1 * Math.PI) / 180) * Math.cos((lat2 * Math.PI) / 180) * Math.sin(dLng / 2) ** 2;
   return R * 2 * Math.asin(Math.sqrt(a));
 }
-
-const MIN_ZOOM = 1.5;
 
 function PinPopup({ pin }: { pin: CityPin }) {
   return (
@@ -104,29 +84,20 @@ function PinPopup({ pin }: { pin: CityPin }) {
   );
 }
 
-export default function GlobeMap({ pins, activePinId, onPinClick, onMapClick, enrichedGraphs }: GlobeMapProps) {
+export default function GlobeMap({ pins, activePinId, cameraTrigger, onPinClick, onMapClick, enrichedGraphs }: GlobeMapProps) {
   const mapRef     = useRef<MaplibreMap | null>(null);
+  const trackRef   = useRef<HTMLDivElement | null>(null);
   const isFirstFly = useRef(true);
+
   const [mapLoaded,  setMapLoaded]  = useState(false);
   const [hoveredPin, setHoveredPin] = useState<number | null>(null);
-  const [hoveredNodeId, setHoveredNodeId] = useState<string | null>(null);
   const [mapZoom, setMapZoom] = useState<number>(2);
-  const [, setPanTick] = useState(0);
+  const [isDraggingZoom, setIsDraggingZoom] = useState(false);
 
   const topCity = pins.length > 0 ? [...pins].reduce((best, c) => (c.probability > best.probability ? c : best)) : null;
 
-  // Per-subgraph centroid, bounds, and inner lens zoom.
   const lensConfigs = useMemo(() => {
-    if (!enrichedGraphs) {
-      return [] as {
-        pinId: number;
-        graph: EnrichedGraph;
-        centerLat: number;
-        centerLng: number;
-        zoom: number;
-        bounds: [[number, number], [number, number]];
-      }[];
-    }
+    if (!enrichedGraphs) return [];
     return Object.entries(enrichedGraphs)
       .map(([pinIdStr, graph]) => {
         if (graph.nodes.length === 0) return null;
@@ -135,14 +106,10 @@ export default function GlobeMap({ pins, activePinId, onPinClick, onMapClick, en
         const lngs = graph.nodes.map((n) => n.lng);
         const centerLat = (Math.min(...lats) + Math.max(...lats)) / 2;
         const centerLng = (Math.min(...lngs) + Math.max(...lngs)) / 2;
-        const maxDist = Math.max(
-          ...graph.nodes.map((n) => haversineKm(centerLat, centerLng, n.lat, n.lng)),
-          0.05,
-        );
+        const maxDist = Math.max(...graph.nodes.map((n) => haversineKm(centerLat, centerLng, n.lat, n.lng)), 0.05);
         const innerZoom = lensInnerZoom(maxDist, centerLat, LENS_DIAMETER_PX);
         const bounds: [[number, number], [number, number]] = [
-          [Math.min(...lngs), Math.min(...lats)],
-          [Math.max(...lngs), Math.max(...lats)],
+          [Math.min(...lngs), Math.min(...lats)], [Math.max(...lngs), Math.max(...lats)],
         ];
         return { pinId, graph, centerLat, centerLng, zoom: innerZoom, bounds };
       })
@@ -151,59 +118,46 @@ export default function GlobeMap({ pins, activePinId, onPinClick, onMapClick, en
 
   const allGraphs = useMemo(() => lensConfigs.map((c) => c.graph), [lensConfigs]);
 
-  // Initial flight: fit all pins with enough padding that each lens stays
-  // inside the viewport.
+  useEffect(() => {
+    if (!mapLoaded || !mapRef.current || isFirstFly.current) return;
+
+    if (activePinId) {
+      const cfg = lensConfigs.find((c) => c.pinId === activePinId);
+      if (cfg && cfg.graph.nodes.length > 1) {
+        mapRef.current.fitBounds(cfg.bounds, { padding: 80, duration: 1500, essential: true, maxZoom: MAX_ZOOM });
+      } else {
+        const pin = pins.find((p) => p.id === activePinId);
+        if (pin) mapRef.current.flyTo({ center: [pin.lng, pin.lat], zoom: 10, duration: 1500, essential: true });
+      }
+    } else {
+      if (pins.length === 1 && topCity) {
+        mapRef.current.flyTo({ center: [topCity.lng, topCity.lat], zoom: 6, duration: 1500, essential: true });
+      } else {
+        const lngs = pins.map((p) => p.lng);
+        const lats = pins.map((p) => p.lat);
+        mapRef.current.fitBounds(
+          [[Math.min(...lngs), Math.min(...lats)], [Math.max(...lngs), Math.max(...lats)]],
+          { padding: LENS_DIAMETER_PX / 2 + 40, duration: 1500, essential: true }
+        );
+      }
+    }
+  }, [activePinId, cameraTrigger, mapLoaded, pins, lensConfigs, topCity]);
+
   useEffect(() => {
     if (!mapLoaded || !mapRef.current || !topCity) return;
     if (!isFirstFly.current) return;
     if (pins.length === 1) {
-      mapRef.current.flyTo({
-        center: [topCity.lng, topCity.lat],
-        zoom: 6,
-        duration: 2000,
-        essential: true,
-      });
+      mapRef.current.flyTo({ center: [topCity.lng, topCity.lat], zoom: 6, duration: 2000, essential: true });
     } else {
       const lngs = pins.map((p) => p.lng);
       const lats = pins.map((p) => p.lat);
       mapRef.current.fitBounds(
-        [
-          [Math.min(...lngs), Math.min(...lats)],
-          [Math.max(...lngs), Math.max(...lats)],
-        ],
-        {
-          padding: LENS_DIAMETER_PX / 2 + 40,
-          duration: 2000,
-          essential: true,
-        },
+        [[Math.min(...lngs), Math.min(...lats)], [Math.max(...lngs), Math.max(...lats)]],
+        { padding: LENS_DIAMETER_PX / 2 + 40, duration: 2000, essential: true }
       );
     }
     isFirstFly.current = false;
   }, [mapLoaded, pins, topCity]);
-
-  // When a candidate is selected, fit that subgraph's bounds with a margin.
-  useEffect(() => {
-    if (!mapLoaded || !mapRef.current || isFirstFly.current || !activePinId) return;
-    const cfg = lensConfigs.find((c) => c.pinId === activePinId);
-    if (cfg && cfg.graph.nodes.length > 1) {
-      mapRef.current.fitBounds(cfg.bounds, {
-        padding: 80,
-        duration: 1500,
-        essential: true,
-        maxZoom: 16,
-      });
-    } else {
-      const pin = pins.find((p) => p.id === activePinId);
-      if (pin) {
-        mapRef.current.flyTo({
-          center: [pin.lng, pin.lat],
-          zoom: 10,
-          duration: 1500,
-          essential: true,
-        });
-      }
-    }
-  }, [activePinId, mapLoaded, pins, lensConfigs]);
 
   const handleMapLoad = useCallback((evt: { target: MaplibreMap }) => {
     mapRef.current = evt.target;
@@ -211,24 +165,95 @@ export default function GlobeMap({ pins, activePinId, onPinClick, onMapClick, en
     setMapZoom(evt.target.getZoom());
   }, []);
 
-  // Track main-map pan/zoom so lens positions and fade opacity stay in sync.
   useEffect(() => {
     if (!mapLoaded || !mapRef.current) return;
     const m = mapRef.current;
-    const onMove = () => setPanTick((t) => t + 1);
-    const onZoom = () => {
-      setMapZoom(m.getZoom());
-      setPanTick((t) => t + 1);
-    };
-    m.on('move', onMove);
+    const onZoom = () => setMapZoom(m.getZoom());
     m.on('zoom', onZoom);
-    return () => {
-      m.off('move', onMove);
-      m.off('zoom', onZoom);
-    };
+    return () => { m.off('zoom', onZoom); };
   }, [mapLoaded]);
 
+  // MATH Hit Detection allows clicks on transparent Lenses without blocking map drags
+  const handleMapClick = useCallback((e: MapMouseEvent) => {
+    if (!mapRef.current) return;
+    const point = e.point;
+
+    for (const cfg of lensConfigs) {
+      const opacity = Math.max(0, Math.min(1, (cfg.zoom - mapZoom) / LENS_FADE_RANGE));
+      if (opacity >= 0.01) {
+        const screen = mapRef.current.project([cfg.centerLng, cfg.centerLat]);
+        const dx = point.x - screen.x;
+        const dy = point.y - screen.y;
+        if (Math.sqrt(dx * dx + dy * dy) <= LENS_DIAMETER_PX / 2) {
+          const pin = pins.find((p) => p.id === cfg.pinId);
+          if (pin) {
+            if (e.originalEvent.ctrlKey || e.originalEvent.metaKey) {
+               if (pin.wikiUrl) {
+                 const qid = pin.wikiUrl.split('/').pop();
+                 window.open(`https://www.wikidata.org/wiki/${qid}`, '_blank');
+               }
+            } else {
+               onPinClick(pin);
+            }
+            return; // Stops propagation so background click doesn't fire
+          }
+        }
+      }
+    }
+    onMapClick(); // Background click triggered if no lens was hit
+  }, [lensConfigs, mapZoom, pins, onPinClick, onMapClick]);
+
+  const handleMouseMove = useCallback((e: MapMouseEvent) => {
+    if (!mapRef.current) return;
+    let isHoveringLens = false;
+    const point = e.point;
+
+    for (const cfg of lensConfigs) {
+      const opacity = Math.max(0, Math.min(1, (cfg.zoom - mapZoom) / LENS_FADE_RANGE));
+      if (opacity >= 0.01) {
+        const screen = mapRef.current.project([cfg.centerLng, cfg.centerLat]);
+        const dx = point.x - screen.x;
+        const dy = point.y - screen.y;
+        if (Math.sqrt(dx * dx + dy * dy) <= LENS_DIAMETER_PX / 2) {
+          isHoveringLens = true;
+          break;
+        }
+      }
+    }
+    mapRef.current.getCanvas().style.cursor = isHoveringLens ? 'pointer' : '';
+  }, [lensConfigs, mapZoom]);
+
+
+  const updateZoomFromEvent = (e: React.PointerEvent) => {
+    if (!trackRef.current || !mapRef.current) return;
+    const rect = trackRef.current.getBoundingClientRect();
+    let y = e.clientY - rect.top;
+    y = Math.max(0, Math.min(rect.height, y));
+    const percent = 1 - (y / rect.height);
+    const newZoom = MIN_ZOOM + percent * (MAX_ZOOM - MIN_ZOOM);
+    mapRef.current.jumpTo({ zoom: newZoom });
+  };
+
+  const handleZoomDragStart = (e: React.PointerEvent) => {
+    e.stopPropagation();
+    (e.target as HTMLElement).setPointerCapture(e.pointerId);
+    setIsDraggingZoom(true);
+    updateZoomFromEvent(e);
+  };
+
+  const handleZoomDragMove = (e: React.PointerEvent) => {
+    if (!isDraggingZoom) return;
+    updateZoomFromEvent(e);
+  };
+
+  const handleZoomDragEnd = (e: React.PointerEvent) => {
+    setIsDraggingZoom(false);
+    (e.target as HTMLElement).releasePointerCapture(e.pointerId);
+  };
+
   if (!topCity) return null;
+
+  const zoomPercent = Math.max(0, Math.min(100, ((mapZoom - MIN_ZOOM) / (MAX_ZOOM - MIN_ZOOM)) * 100));
 
   return (
     <>
@@ -240,27 +265,85 @@ export default function GlobeMap({ pins, activePinId, onPinClick, onMapClick, en
         }
       `}</style>
       <div className="w-full h-full bg-[#ffffff]" style={{ position: 'relative' }}>
+
+        <div className="absolute bottom-8 left-1/2 -translate-x-1/2 flex items-center gap-2.5 bg-[#2d3250]/90 backdrop-blur-xl text-[#ffffff] px-4 py-2.5 rounded-full text-xs font-semibold border border-[#676f9d]/40 shadow-[0_8px_20px_rgba(0,0,0,0.3)] pointer-events-none z-40">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#f9b17a" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+            <circle cx="12" cy="12" r="10"></circle>
+            <line x1="12" y1="16" x2="12" y2="12"></line>
+            <line x1="12" y1="8" x2="12.01" y2="8"></line>
+          </svg>
+          <span className="tracking-wide">
+            <kbd className="bg-[#424769] text-[#f9b17a] px-1.5 py-0.5 rounded mr-1.5 border border-[#676f9d]/30 font-sans shadow-sm">Ctrl / ⌘</kbd>
+            + Click to open Wikidata
+          </span>
+        </div>
+
+        <div className="absolute bottom-8 right-8 z-40 flex flex-col items-center bg-[#2d3250]/95 backdrop-blur-xl border border-[#676f9d]/30 rounded-full shadow-[0_12px_40px_rgba(0,0,0,0.4)] py-4 px-2.5 transition-all">
+          <button
+            onClick={() => mapRef.current?.zoomTo(Math.min(mapZoom + 1, MAX_ZOOM), { duration: 400 })}
+            className="text-[#ffffff] hover:text-[#f9b17a] transition-colors p-1"
+            title="Zoom In"
+          >
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>
+          </button>
+
+          <div
+            ref={trackRef}
+            className="h-28 w-6 flex justify-center py-2 cursor-ns-resize touch-none"
+            onPointerDown={handleZoomDragStart}
+            onPointerMove={handleZoomDragMove}
+            onPointerUp={handleZoomDragEnd}
+            onPointerCancel={handleZoomDragEnd}
+          >
+            <div className="w-1.5 h-full bg-[#676f9d]/40 rounded-full relative pointer-events-none overflow-hidden">
+              <div
+                className="absolute bottom-0 left-0 w-full bg-[#f9b17a] transition-none"
+                style={{ height: `${zoomPercent}%` }}
+              />
+            </div>
+          </div>
+
+          <button
+            onClick={() => mapRef.current?.zoomTo(Math.max(mapZoom - 1, MIN_ZOOM), { duration: 400 })}
+            className="text-[#ffffff] hover:text-[#f9b17a] transition-colors p-1"
+            title="Zoom Out"
+          >
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><line x1="5" y1="12" x2="19" y2="12"></line></svg>
+          </button>
+        </div>
+
         <Map
           mapLib={import('maplibre-gl')}
           mapStyle={MAP_STYLE}
-          // Start zoomed in on Zurich; the effect above animates to the
-          // candidate framing once pins are ready.
           initialViewState={{ longitude: 8.5417, latitude: 47.3769, zoom: 10 }}
           onLoad={handleMapLoad}
-          onClick={onMapClick} // Clicking the map background triggers the deselection
+          onClick={handleMapClick}
+          onMouseMove={handleMouseMove}
           style={{ width: '100%', height: '100%' }}
           attributionControl={false}
           maxPitch={0}
           minZoom={MIN_ZOOM}
+          maxZoom={MAX_ZOOM}
+          doubleClickZoom={true}
         >
+          {/* MapKnowledgeGraph is now inside the Map tags, ensuring it shares the same stacking context! */}
+          {mapLoaded && allGraphs.length > 0 && (
+            <MapKnowledgeGraph map={mapRef.current} graphs={allGraphs} skipTargets />
+          )}
+
           {mapLoaded && pins.map((pin) => {
             const dotPx = Math.round(12 + (pin.probability / 100) * 24);
             const isHovered = hoveredPin === pin.id;
             const isActive = activePinId === pin.id;
-
             const pinColor = isActive ? '#f9b17a' : '#2d3250';
 
-            // Prefer the enriched Wikidata image/description for the popup.
+            const cfg = lensConfigs.find(c => c.pinId === pin.id);
+            const lensOpacity = cfg ? Math.max(0, Math.min(1, (cfg.zoom - mapZoom) / LENS_FADE_RANGE)) : 0;
+            const markerOpacity = Math.max(0, 1 - lensOpacity * 2);
+
+            // Popups only show on hover, and only if the lens hasn't completely taken over
+            const showPopup = isHovered && markerOpacity > 0.5;
+
             const targetNode = enrichedGraphs?.[pin.id]?.nodes.find((n) => n.isTarget);
             const popupPin: CityPin = {
               ...pin,
@@ -269,25 +352,37 @@ export default function GlobeMap({ pins, activePinId, onPinClick, onMapClick, en
             };
 
             return (
-              <Marker key={pin.id} longitude={pin.lng} latitude={pin.lat} anchor="center" style={{ zIndex: isActive ? 50 : 1 }}>
+              <Marker
+                key={pin.id}
+                longitude={pin.lng}
+                latitude={pin.lat}
+                anchor="center"
+                // Set zIndex 50 when active or hovered to pop above the D3 graph overlay!
+                style={{ zIndex: isActive || isHovered ? 50 : 1 }}
+              >
                 <div
                   style={{
                     display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '6px',
-                    pointerEvents: 'auto', position: 'relative', cursor: 'pointer',
+                    position: 'relative', cursor: 'pointer',
+                    opacity: markerOpacity,
+                    pointerEvents: markerOpacity > 0.5 ? 'auto' : 'none',
+                    transition: 'opacity 0.2s ease-out'
                   }}
                   onMouseEnter={() => setHoveredPin(pin.id)}
                   onMouseLeave={() => setHoveredPin(null)}
                   onClick={(e) => {
-                    e.stopPropagation(); // Prevents the Map background click from firing
-                    onPinClick(pin);
-                    // Match graph-node behaviour: open the Wikidata page.
-                    if (pin.wikiUrl) {
-                      const qid = pin.wikiUrl.split('/').pop();
-                      window.open(`https://www.wikidata.org/wiki/${qid}`, '_blank');
+                    e.stopPropagation();
+                    if (e.ctrlKey || e.metaKey) {
+                      if (pin.wikiUrl) {
+                        const qid = pin.wikiUrl.split('/').pop();
+                        window.open(`https://www.wikidata.org/wiki/${qid}`, '_blank');
+                      }
+                    } else {
+                      onPinClick(pin);
                     }
                   }}
                 >
-                  {(isHovered || isActive) && <PinPopup pin={popupPin} />}
+                  {showPopup && <PinPopup pin={popupPin} />}
 
                   <div style={{ position: 'relative', width: dotPx, height: dotPx, display: 'flex', justifyContent: 'center', alignItems: 'center' }}>
                     <div
@@ -310,45 +405,29 @@ export default function GlobeMap({ pins, activePinId, onPinClick, onMapClick, en
               </Marker>
             );
           })}
+
+          {/* Lenses rendered directly via MapLibre Markers eliminate drag lag! */}
+          {mapLoaded && lensConfigs.map((cfg) => {
+            const opacity = Math.max(0, Math.min(1, (cfg.zoom - mapZoom) / LENS_FADE_RANGE));
+            if (opacity < 0.01) return null;
+            const pin = pins.find(p => p.id === cfg.pinId);
+            if (!pin) return null;
+
+            return (
+              <Marker key={`lens-wrapper-${cfg.pinId}`} longitude={cfg.centerLng} latitude={cfg.centerLat} anchor="center" style={{ zIndex: 15 }}>
+                {/* PointerEvents 'none' ensures the mouse scrolls/clicks go perfectly through the lens to the map! */}
+                <div style={{ opacity, transition: 'opacity 0.25s ease-out', pointerEvents: 'none' }}>
+                  <GraphLens
+                    centerLat={cfg.centerLat} centerLng={cfg.centerLng}
+                    diameter={LENS_DIAMETER_PX} zoom={cfg.zoom}
+                    graph={cfg.graph} cityName={pin.name} probability={pin.probability}
+                    onSelect={() => onPinClick(pin)}
+                  />
+                </div>
+              </Marker>
+            );
+          })}
         </Map>
-
-        {/* Graph nodes/edges on the main map. Target nodes skipped — the
-            Marker pins represent them. */}
-        {mapLoaded && allGraphs.length > 0 && (
-          <MapKnowledgeGraph
-            map={mapRef.current}
-            graphs={allGraphs}
-            hoveredNodeId={hoveredNodeId}
-            setHoveredNodeId={setHoveredNodeId}
-            skipTargets
-          />
-        )}
-
-        {/* One lens per candidate, fading out as the main-map zoom approaches
-            the lens's own inner zoom. */}
-        {mapLoaded && mapRef.current && lensConfigs.map((cfg) => {
-          const opacity = Math.max(
-            0,
-            Math.min(1, (cfg.zoom - mapZoom) / LENS_FADE_RANGE),
-          );
-          if (opacity < 0.01) return null;
-          const screen = mapRef.current!.project([cfg.centerLng, cfg.centerLat]);
-          return (
-            <GraphLens
-              key={cfg.pinId}
-              centerLat={cfg.centerLat}
-              centerLng={cfg.centerLng}
-              screenX={screen.x}
-              screenY={screen.y}
-              diameter={LENS_DIAMETER_PX}
-              zoom={cfg.zoom}
-              graph={cfg.graph}
-              hoveredNodeId={hoveredNodeId}
-              setHoveredNodeId={setHoveredNodeId}
-              opacity={opacity}
-            />
-          );
-        })}
       </div>
     </>
   );

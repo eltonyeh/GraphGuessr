@@ -3,7 +3,6 @@
 import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import GlobeMap, { CityPin } from '../components/GlobeMap';
-// import KnowledgeGraph from '../components/KnowledgeGraph';
 import type { EnrichedGraph, EnrichedNode } from '../components/MapKnowledgeGraph';
 import { fetchNodeMetadata } from '../lib/wikidataCoords';
 import type { GraphEdge } from '../lib/graphPath';
@@ -30,6 +29,8 @@ export default function ResultsPage() {
   const [isTextExpanded, setIsTextExpanded] = useState(false);
   const [refinePrompt, setRefinePrompt] = useState('');
 
+  const [cameraTrigger, setCameraTrigger] = useState(0);
+
   useEffect(() => {
     fetch(`${API_URL}/nlp/prompt`, {
       method: 'POST',
@@ -40,15 +41,11 @@ export default function ResultsPage() {
       .then((data) => {
         const parsedCandidates = JSON.parse(data.candidates);
         setCandidates(parsedCandidates);
-        // Select the first candidate in the panel, but don't set activePinId —
-        // that would trigger the zoom-to-candidate flight on load.
         setActiveCandidate(parsedCandidates[0]);
       })
       .catch(() => setError('Failed to fetch'));
   }, []);
 
-  // After candidates arrive, resolve each subgraph's Wikidata metadata
-  // (coordinates, image, description) and drop nodes without P625.
   useEffect(() => {
     if (candidates.length === 0) return;
     let cancelled = false;
@@ -64,14 +61,11 @@ export default function ResultsPage() {
           const key = n.id.startsWith('wd:') ? n.id : `wd:${n.id}`;
           const meta = metadata.get(key);
           const coord = meta?.coord;
-          // Prefer Wikidata's image and description so the popup matches the
-          // page that opens on click.
           const imageUrl = meta?.imageUrl || (n.isTarget ? c.imageUrl : undefined);
           const description = meta?.description || (n.isTarget ? c.description : undefined);
           if (coord) {
             enrichedNodes.push({ ...n, lng: coord[0], lat: coord[1], imageUrl, description });
           } else if (n.isTarget) {
-            // Fall back to the candidate's own lat/lng when Wikidata has no P625.
             enrichedNodes.push({ ...n, lng: c.lng, lat: c.lat, imageUrl, description });
           }
         }
@@ -89,11 +83,18 @@ export default function ResultsPage() {
   const handleCandidateSelect = (c: CityPin) => {
     setActiveCandidate(c);
     setActivePinId(c.id);
+    setCameraTrigger(prev => prev + 1);
+    setIsAnalysisExpanded(true);
     setIsTextExpanded(false);
   };
 
   const handleMapBackgroundClick = () => {
-    setActivePinId(null);
+    if (activePinId !== null || isAnalysisExpanded) {
+      setActivePinId(null);
+      setIsAnalysisExpanded(false);
+      // We deliberately do NOT trigger cameraTrigger here.
+      // The user wants to stay zoomed in where they are, just clear the sidebar/selection.
+    }
   };
 
   const handleRefineSend = () => {
@@ -118,8 +119,7 @@ export default function ResultsPage() {
   return (
     <div className="flex flex-col h-screen overflow-hidden bg-[#ffffff] font-sans">
 
-      {/* Top Bar */}
-      <div className="flex items-center px-6 py-4 border-b border-[#676f9d]/20 bg-white shadow-sm z-50 relative">
+      <div className="flex items-center px-6 py-4 border-b border-[#676f9d]/20 bg-white shadow-sm z-50 relative shrink-0">
         <button
           onClick={() => router.push('/')}
           className="rounded-full border border-[#676f9d]/40 bg-transparent px-5 py-2 text-sm font-semibold text-[#424769] transition-colors hover:bg-[#676f9d]/10"
@@ -129,17 +129,43 @@ export default function ResultsPage() {
         <span className="ml-5 text-xl font-extrabold tracking-tight text-[#2d3250]">GraphGuessr</span>
       </div>
 
-      {/* Main content: collapsible sidebar + map */}
-      <div className="flex-1 flex overflow-hidden bg-[#2d3250]">
+      <div className="flex-1 relative overflow-hidden bg-[#2d3250]">
 
-        {/* --- Left Sidebar (AI Analysis) --- */}
-        {isAnalysisExpanded && activeCandidate && (
-          <aside className="relative z-50 w-[400px] h-full flex flex-col bg-[#2d3250]/95 border-r border-[#676f9d]/30 text-white">
-            {/* Header */}
+        <div className="absolute inset-0 z-0">
+          <GlobeMap
+            pins={candidates}
+            activePinId={activePinId}
+            cameraTrigger={cameraTrigger}
+            onPinClick={handleCandidateSelect}
+            onMapClick={handleMapBackgroundClick}
+            enrichedGraphs={enrichedGraphs}
+          />
+        </div>
+
+        {activeCandidate && (
+          <button
+            onClick={() => setIsAnalysisExpanded(true)}
+            className={`absolute top-6 left-6 z-20 flex h-14 w-14 items-center justify-center rounded-full border border-[#676f9d]/40 bg-[#2d3250] text-[#f9b17a] shadow-[0_8px_20px_rgba(0,0,0,0.3)] transition-all duration-500 ease-[cubic-bezier(0.4,0,0.2,1)] ${
+              isAnalysisExpanded ? '-translate-x-[150%] opacity-0 pointer-events-none' : 'translate-x-0 opacity-100 pointer-events-auto'
+            } hover:scale-110 hover:border-[#f9b17a]`}
+            title="Show AI Analysis"
+          >
+            <MenuIcon />
+          </button>
+        )}
+
+        {activeCandidate && (
+          <aside
+            className={`absolute top-0 bottom-0 left-0 z-30 w-[400px] flex flex-col bg-[#2d3250]/95 border-r border-[#676f9d]/30 text-white backdrop-blur-xl shadow-[12px_0_40px_rgba(0,0,0,0.3)] transition-transform duration-500 ease-[cubic-bezier(0.4,0,0.2,1)] ${
+              isAnalysisExpanded ? 'translate-x-0' : '-translate-x-full'
+            }`}
+          >
             <div className="flex justify-between items-center px-6 pt-6 pb-4">
               <div className="flex items-center gap-2">
                 <div className="w-2 h-2 rounded-full bg-[#f9b17a] animate-pulse" />
-                <h3 className="text-xs font-bold uppercase tracking-wider text-[#f9b17a]">AI Analysis</h3>
+                <h3 className="text-xs font-bold uppercase tracking-wider text-[#f9b17a]">
+                  AI Analysis {activeCandidate ? `• ${activeCandidate.name}` : ''}
+                </h3>
               </div>
               <button
                 onClick={() => setIsAnalysisExpanded(false)}
@@ -150,8 +176,7 @@ export default function ResultsPage() {
               </button>
             </div>
 
-            {/* Scrollable content: summary + candidates */}
-            <div className="flex-1 overflow-y-auto px-6 flex flex-col gap-5 pb-4">
+            <div className="flex-1 overflow-y-auto px-6 flex flex-col gap-5 pb-4 no-scrollbar">
               <div className="min-h-[60px]">
                 <p className={`text-sm leading-relaxed text-[#ffffff]/90 transition-all ${isTextExpanded || !textIsLong ? '' : 'line-clamp-3'}`}>
                   {activeCandidate.summary}
@@ -196,8 +221,7 @@ export default function ResultsPage() {
               </div>
             </div>
 
-            {/* Refine-prompt section (bottom, pinned) */}
-            <div className="px-6 py-5 border-t border-[#676f9d]/30 bg-[#424769]/30">
+            <div className="px-6 py-5 border-t border-[#676f9d]/30 bg-[#424769]/30 shrink-0">
               <label className="block text-xs font-bold uppercase tracking-wider text-[#676f9d] mb-2">
                 Refine your query
               </label>
@@ -221,54 +245,7 @@ export default function ResultsPage() {
           </aside>
         )}
 
-        {/* --- Map area --- */}
-        <div className="flex-1 relative">
-          <GlobeMap
-            pins={candidates}
-            activePinId={activePinId}
-            onPinClick={handleCandidateSelect}
-            onMapClick={handleMapBackgroundClick}
-            enrichedGraphs={enrichedGraphs}
-          />
-
-          {/* Expand-sidebar button (only when collapsed) */}
-          {!isAnalysisExpanded && (
-            <button
-              onClick={() => setIsAnalysisExpanded(true)}
-              className="absolute top-6 left-6 z-20 flex h-14 w-14 items-center justify-center rounded-full border border-[#676f9d]/40 bg-[#2d3250] text-[#f9b17a] shadow-[0_8px_20px_rgba(0,0,0,0.3)] transition-transform hover:scale-110 hover:border-[#f9b17a]"
-              title="Show AI Analysis"
-            >
-              <MenuIcon />
-            </button>
-          )}
-        </div>
-
       </div>
-
-      {/* Old standalone D3 KnowledgeGraph panel, superseded by the map overlay:
-
-          {isGraphExpanded && activeCandidate && (
-            <InteractivePanel
-              initialPosition={{ x: 800, y: 150 }}
-              initialSize={{ w: 450, h: 400 }}
-              isResizable={true}
-              className="z-10"
-            >
-              <div className="flex flex-col overflow-hidden rounded-[24px] border border-[#676f9d]/30 bg-[#2d3250]/95 backdrop-blur-xl shadow-[0_12px_40px_rgba(0,0,0,0.3)] h-full w-full">
-                <div className="flex items-center justify-between border-b border-[#676f9d]/30 bg-[#424769]/50 px-5 py-3 pt-6">
-                  <div className="flex items-center gap-2">
-                    <span className="text-[#f9b17a]"><GraphIcon /></span>
-                    <h3 className="text-sm font-bold text-[#ffffff]">Relational Graph : {activeCandidate.name}</h3>
-                  </div>
-                  <button onClick={() => setIsGraphExpanded(false)} className="text-[#676f9d] transition-colors hover:text-[#ffffff] z-50">✕</button>
-                </div>
-                <div className="w-full flex-1 relative bg-[#ffffff]">
-                  <KnowledgeGraph graph={activeCandidate.graph} />
-                </div>
-              </div>
-            </InteractivePanel>
-          )}
-       */}
     </div>
   );
 }
