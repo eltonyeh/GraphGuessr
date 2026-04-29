@@ -20,10 +20,11 @@ async def receive_prompt(user_msg: UserMessage):
     logger.info(f"Received prompt: {user_msg.message}")
 
     # 1. NL → SPARQL
-    sparql = call_gemini(prompt_template_SPARQL(user_msg.message))
+    # Temporary disabled to avoid hitting the API during development
+    sparql = "call_gemini(prompt_template_SPARQL(user_msg.message))"
 
     # 2. Query Wikidata
-    results = query_wikidata(sparql)
+    results = "query_wikidata(sparql)"
 
     # 3. Build graph
     candidates = json.dumps(example_data)

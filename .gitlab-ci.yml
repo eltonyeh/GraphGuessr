@@ -228,6 +228,7 @@ deploy-app:
       --set backend.url="${URL_BACKEND}"
       --set backend.extraEnv.POSTGRES_URL="${POSTGRES_URL}"
       --set backend.extraEnv.CORS_ORIGINS="${URL_FRONTEND}"
+      --set-string backend.extraEnv.LITE_LLM="${LITE_LLM}"
   environment:
     url: https://$URL_FRONTEND
     name: $CI_PROJECT_NAME/$CI_COMMIT_REF_SLUG
