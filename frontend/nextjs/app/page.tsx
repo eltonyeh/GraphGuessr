@@ -4,12 +4,15 @@ import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import NatureLanguagePrompt from './components/NatureLanguagePrompt';
 import GlobeVisualization from './components/GlobeVisualization';
+import { usePrompt } from './context/PromptContext';
 
 export default function Home() {
   const [input, setInput] = useState('');
   const router = useRouter();
+  const { setPrompt } = usePrompt();
 
   function handleSubmit() {
+    setPrompt(input);
     router.push('/results');
   }
 

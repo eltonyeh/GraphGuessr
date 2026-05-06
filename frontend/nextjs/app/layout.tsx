@@ -1,6 +1,7 @@
 import './globals.css';
 import { Inter } from 'next/font/google';
 import type { Metadata } from 'next';
+import { PromptProvider } from './context/PromptContext';
 
 // Configure the font
 const inter = Inter({
@@ -18,7 +19,7 @@ export default function RootLayout({
     // Add the font variable to the HTML tag so Tailwind/CSS can see it
     <html lang="en" className={`${inter.variable}`}>
       <body className="antialiased">
-        {children}
+        <PromptProvider>{children}</PromptProvider>
       </body>
     </html>
   );
