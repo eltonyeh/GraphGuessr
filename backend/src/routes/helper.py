@@ -48,24 +48,18 @@ def query_wikidata(sparql_query: str):
         "Accept": "application/sparql-results+json",
         "User-Agent": "KnowledgeGraphRouter/1.0"
     }
-    retries_limit = 1
-    for i in range(retries_limit):
-        try:
-            response = requests.get(
-                WIKIDATA_ENDPOINT,
-                params={"query": sparql_query},
-                headers=headers,
-                timeout= 10
-            )
-            response.raise_for_status()
-            res = response.json()
-            break
-        except:
-            continue
+    response = requests.get(
+        WIKIDATA_ENDPOINT,
+        params={"query": sparql_query},
+        headers=headers,
+        timeout= 30
+    )
+    response.raise_for_status()
+    res = response.json()
     return res
 
 def resolve_wikidata_ids(search_terms, language="en", loc_to_qid={}):
-    search_endpoint = "https://www.wikidata.org/w/api.php"
+    endpoint = "https://www.wikidata.org/w/api.php"
     headers = {"User-Agent": "KnowledgeGraphRouter/1.0"}
 
     def has_coords(qids: list[str]) -> set[str]:
@@ -88,13 +82,13 @@ def resolve_wikidata_ids(search_terms, language="en", loc_to_qid={}):
             "language": language,
             "uselang": language,
             "search": term,
-            "limit": 10
+            "limit": 1
         }
 
         retries_limit = 3
         while retries_limit:
             try:
-                response = requests.get(search_endpoint, headers=headers, params=params)
+                response = requests.get(endpoint, headers=headers, params=params)
                 response.raise_for_status()
                 data = response.json()
 
@@ -103,25 +97,19 @@ def resolve_wikidata_ids(search_terms, language="en", loc_to_qid={}):
                     loc_to_qid[term] = None
                     break
 
-                qids = [r["id"] for r in data["search"]]
-                qid_with_coords = has_coords(qids)
-
-                loc_to_qid[term] = next(
-                    (q for q in qids if q in qid_with_coords),
-                    None
-                )
-
-                if loc_to_qid[term] is None:
-                    print(f"Warning: No geo match found for '{term}'")
+                top_hit = data["search"][0]
+                q_id = top_hit["id"]
+                label = top_hit.get("label", term)
+                loc_to_qid[term] = q_id
 
                 break
 
             except requests.exceptions.RequestException as e:
-                time.sleep(0.5)
+                time.sleep(0.1)
                 retries_limit -= 1
                 loc_to_qid[term] = None
 
-        time.sleep(0.2)
+        time.sleep(0.1)
 
     return loc_to_qid
 

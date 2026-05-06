@@ -1,13 +1,12 @@
 'use client';
 
-import { useState, useEffect } from 'react';
-import { useRouter } from 'next/navigation';
+import { useState, useEffect, Suspense } from 'react';
+import { useRouter, useSearchParams } from 'next/navigation';
 import GlobeMap, { CityPin } from '../components/GlobeMap';
 import type { EnrichedGraph, EnrichedNode } from '../components/MapKnowledgeGraph';
 import { fetchNodeMetadata } from '../lib/wikidataCoords';
 import type { GraphEdge } from '../lib/graphPath';
 import { API_URL } from '../config';
-import { usePrompt } from '../context/PromptContext';
 
 const MenuIcon = () => (
   <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
@@ -17,178 +16,38 @@ const MenuIcon = () => (
   </svg>
 );
 
-// ── Phase metadata ────────────────────────────────────────────────────────────
-
-const PHASES = [
-  { key: 'phase1', label: 'Resolving location entities' },
-  { key: 'phase2', label: 'Querying knowledge graph'   },
-  { key: 'phase3', label: 'Compiling results'           },
-] as const;
-
-// ── Loading screen ────────────────────────────────────────────────────────────
-
-function LoadingScreen({ phaseCount, total, error }: {
-  phaseCount: Record<string, number>;
-  total: number;
-  error: string | null;
-}) {
-  return (
-    <div className="flex h-screen w-full flex-col items-center justify-center gap-10 bg-[#2d3250]">
-      <div className="flex flex-col items-center gap-2">
-        <span className="text-3xl font-extrabold tracking-tight text-white">GraphGuessr</span>
-        <span className="text-sm font-medium text-[#a9b5df]">Analyzing your location…</span>
-      </div>
-
-      <div className="flex flex-col gap-4 w-72">
-        {PHASES.map((phase) => {
-          const count  = phaseCount[phase.key] ?? 0;
-          const done   = total > 0 && count >= total;
-          const active = count > 0 && !done;
-          return (
-            <div key={phase.key} className="flex items-center gap-4">
-              <div className="relative flex h-7 w-7 shrink-0 items-center justify-center">
-                {done ? (
-                  <svg className="h-7 w-7 text-[#f9b17a]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-                    <circle cx="12" cy="12" r="10" />
-                    <polyline points="8 12 11 15 16 9" />
-                  </svg>
-                ) : active ? (
-                  <>
-                    <div className="h-7 w-7 rounded-full border-2 border-[#f9b17a]/30 border-t-[#f9b17a] animate-spin" />
-                    <div className="absolute h-2 w-2 rounded-full bg-[#f9b17a] animate-pulse" />
-                  </>
-                ) : (
-                  <div className="h-7 w-7 rounded-full border-2 border-[#676f9d]/40" />
-                )}
-              </div>
-              <span className={`flex-1 text-sm font-medium transition-colors duration-300 ${
-                done   ? 'text-white' :
-                active ? 'text-[#f9b17a]' :
-                         'text-[#676f9d]'
-              }`}>
-                {phase.label}
-              </span>
-              {total > 0 && (
-                <span className={`text-xs font-mono tabular-nums ${
-                  done ? 'text-[#f9b17a]' : active ? 'text-[#f9b17a]/60' : 'text-[#676f9d]/40'
-                }`}>
-                  {count}/{total}
-                </span>
-              )}
-            </div>
-          );
-        })}
-      </div>
-
-      {error && (
-        <p className="mt-4 max-w-xs text-center text-sm text-red-400">{error}</p>
-      )}
-    </div>
-  );
-}
-
-// ── Page ─────────────────────────────────────────────────────────────────────
-
-export default function ResultsPage() {
+function ResultsPageInner() {
   const router = useRouter();
-  const { prompt, setPrompt } = usePrompt();
+  const searchParams = useSearchParams();
+  const query = searchParams.get('q') ?? '';
 
-  const [isLoading, setIsLoading]         = useState(true);
-  const [total, setTotal]                 = useState(0);
-  const [phaseCount, setPhaseCount]       = useState<Record<string, number>>({});
-  const [pipelineError, setPipelineError] = useState<string | null>(null);
-
-  const [candidates, setCandidates]           = useState<CityPin[]>([]);
+  const [candidates, setCandidates] = useState<CityPin[]>([]);
   const [activeCandidate, setActiveCandidate] = useState<CityPin | null>(null);
-  const [activePinId, setActivePinId]         = useState<number | null>(null);
-  const [enrichedGraphs, setEnrichedGraphs]   = useState<Record<number, EnrichedGraph>>({});
+  const [activePinId, setActivePinId] = useState<number | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [enrichedGraphs, setEnrichedGraphs] = useState<Record<number, EnrichedGraph>>({});
 
   const [isAnalysisExpanded, setIsAnalysisExpanded] = useState(true);
-  const [isTextExpanded, setIsTextExpanded]         = useState(false);
-  const [refinePrompt, setRefinePrompt]             = useState('');
-  const [cameraTrigger, setCameraTrigger]           = useState(0);
+  const [isTextExpanded, setIsTextExpanded] = useState(false);
+  const [refinePrompt, setRefinePrompt] = useState('');
 
-  // ── SSE pipeline ────────────────────────────────────────────────────────────
+  const [cameraTrigger, setCameraTrigger] = useState(0);
+
   useEffect(() => {
-    if (!prompt) return;
-    let cancelled = false;
+    fetch(`${API_URL}/nlp/prompt`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ message: query }),
+    })
+      .then((res) => res.json())
+      .then((data) => {
+        const parsedCandidates = JSON.parse(data.candidates);
+        setCandidates(parsedCandidates);
+        setActiveCandidate(parsedCandidates[0]);
+      })
+      .catch(() => setError('Failed to fetch'));
+  }, [query]);
 
-    async function runPipeline() {
-      try {
-        const res = await fetch(`${API_URL}/nlp/prompt`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ message: prompt }),
-        });
-
-        if (!res.ok || !res.body) {
-          setPipelineError('Backend returned an error.');
-          return;
-        }
-
-        const reader  = res.body.getReader();
-        const decoder = new TextDecoder();
-        let   buffer  = '';
-
-        while (true) {
-          const { done, value } = await reader.read();
-          if (done || cancelled) break;
-
-          buffer += decoder.decode(value, { stream: true });
-          const chunks = buffer.split('\n\n');
-          buffer = chunks.pop() ?? '';
-
-          for (const chunk of chunks) {
-            const line = chunk.trim();
-            if (!line.startsWith('data: ')) continue;
-            const event = JSON.parse(line.slice(6));
-
-            if (event.phase === 'error') {
-              setPipelineError(event.message ?? 'Unknown error');
-              return;
-            }
-
-            if (event.phase === 'phase0') {
-              setTotal(event.locations.length);
-            }
-
-            if (['phase1', 'phase2', 'phase3'].includes(event.phase) && event.status === 'complete') {
-              setPhaseCount(prev => ({ ...prev, [event.phase]: (prev[event.phase] ?? 0) + 1 }));
-            }
-
-            if (event.phase === 'phase3' && event.status === 'complete') {
-              const info = event.data;
-              const pin: CityPin = {
-                ...info,
-                id: event.index,
-                graph: typeof info.graph === 'string' ? info.graph : JSON.stringify(info.graph),
-              };
-              setCandidates(prev => [...prev, pin]);
-            }
-
-            if (event.phase === 'all_complete') {
-              setIsLoading(false);
-            }
-          }
-        }
-      } catch (e) {
-        if (!cancelled) setPipelineError(String(e));
-      }
-    }
-
-    runPipeline();
-    return () => { cancelled = true; };
-  }, [prompt]);
-
-  // Select first candidate once loading finishes
-  useEffect(() => {
-    if (!isLoading && candidates.length > 0 && activeCandidate === null) {
-      setActiveCandidate(candidates[0]);
-      setActivePinId(candidates[0].id);
-    }
-  }, [isLoading, candidates, activeCandidate]);
-
-  // ── Enrich graphs once candidates arrive ────────────────────────────────────
   useEffect(() => {
     if (candidates.length === 0) return;
     let cancelled = false;
@@ -197,14 +56,14 @@ export default function ResultsPage() {
       for (const c of candidates) {
         const raw: { nodes: { id: string; label: string; isTarget?: boolean }[]; edges: GraphEdge[] } =
           typeof c.graph === 'string' ? JSON.parse(c.graph) : c.graph;
-        const qids     = raw.nodes.map((n) => n.id);
+        const qids = raw.nodes.map((n) => n.id);
         const metadata = await fetchNodeMetadata(qids);
         const enrichedNodes: EnrichedNode[] = [];
         for (const n of raw.nodes) {
-          const key   = n.id.startsWith('wd:') ? n.id : `wd:${n.id}`;
-          const meta  = metadata.get(key);
+          const key = n.id.startsWith('wd:') ? n.id : `wd:${n.id}`;
+          const meta = metadata.get(key);
           const coord = meta?.coord;
-          const imageUrl    = meta?.imageUrl    || (n.isTarget ? c.imageUrl    : undefined);
+          const imageUrl = meta?.imageUrl || (n.isTarget ? c.imageUrl : undefined);
           const description = meta?.description || (n.isTarget ? c.description : undefined);
           if (coord) {
             enrichedNodes.push({ ...n, lng: coord[0], lat: coord[1], imageUrl, description });
@@ -212,20 +71,21 @@ export default function ResultsPage() {
             enrichedNodes.push({ ...n, lng: c.lng, lat: c.lat, imageUrl, description });
           }
         }
-        const validIds      = new Set(enrichedNodes.map((n) => n.id));
+        const validIds = new Set(enrichedNodes.map((n) => n.id));
         const enrichedEdges = raw.edges.filter((e) => validIds.has(e.nodeA) && validIds.has(e.nodeB));
         out[c.id] = { nodes: enrichedNodes, edges: enrichedEdges };
       }
       if (!cancelled) setEnrichedGraphs(out);
     })();
-    return () => { cancelled = true; };
+    return () => {
+      cancelled = true;
+    };
   }, [candidates]);
 
-  // ── Handlers ────────────────────────────────────────────────────────────────
   const handleCandidateSelect = (c: CityPin) => {
     setActiveCandidate(c);
     setActivePinId(c.id);
-    setCameraTrigger((prev) => prev + 1);
+    setCameraTrigger(prev => prev + 1);
     setIsAnalysisExpanded(true);
     setIsTextExpanded(false);
   };
@@ -234,18 +94,26 @@ export default function ResultsPage() {
     if (activePinId !== null || isAnalysisExpanded) {
       setActivePinId(null);
       setIsAnalysisExpanded(false);
+      // We deliberately do NOT trigger cameraTrigger here.
+      // The user wants to stay zoomed in where they are, just clear the sidebar/selection.
     }
   };
 
   const handleRefineSend = () => {
-    const q = refinePrompt.trim();
-    if (q) setPrompt(q);
     window.location.reload();
   };
 
-  // ── Render ──────────────────────────────────────────────────────────────────
-  if (isLoading) {
-    return <LoadingScreen phaseCount={phaseCount} total={total} error={pipelineError} />;
+  if (error) return <div className="p-10 text-red-500">{error}</div>;
+
+  if (candidates.length === 0) {
+    return (
+      <div className="flex h-screen w-full items-center justify-center bg-[#2d3250]">
+        <div className="flex flex-col items-center gap-4">
+          <div className="h-10 w-10 animate-spin rounded-full border-4 border-[#676f9d]/30 border-t-[#f9b17a]" />
+          <p className="text-sm font-medium text-[#ffffff]/80">Analyzing location data...</p>
+        </div>
+      </div>
+    );
   }
 
   const textIsLong = activeCandidate ? activeCandidate.summary.length > 150 : false;
@@ -381,5 +249,13 @@ export default function ResultsPage() {
 
       </div>
     </div>
+  );
+}
+
+export default function ResultsPage() {
+  return (
+    <Suspense>
+      <ResultsPageInner />
+    </Suspense>
   );
 }
