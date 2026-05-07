@@ -39,13 +39,19 @@ function ResultsPageInner() {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ message: query }),
     })
-      .then((res) => res.json())
+      .then(async (res) => {
+        if (!res.ok) throw new Error(`HTTP Status ${res.status}`);
+        return res.json();
+      })
       .then((data) => {
         const parsedCandidates = JSON.parse(data.candidates);
         setCandidates(parsedCandidates);
         setActiveCandidate(parsedCandidates[0]);
       })
-      .catch(() => setError('Failed to fetch'));
+      .catch((err) => {
+        console.error("Fetch/Parse Error:", err);
+        setError(`Error: ${err.message || 'Failed to fetch'}`);
+      });
   }, [query]);
 
   useEffect(() => {
@@ -54,26 +60,34 @@ function ResultsPageInner() {
     (async () => {
       const out: Record<number, EnrichedGraph> = {};
       for (const c of candidates) {
-        const raw: { nodes: { id: string; label: string; isTarget?: boolean }[]; edges: GraphEdge[] } =
-          typeof c.graph === 'string' ? JSON.parse(c.graph) : c.graph;
-        const qids = raw.nodes.map((n) => n.id);
-        const metadata = await fetchNodeMetadata(qids);
-        const enrichedNodes: EnrichedNode[] = [];
-        for (const n of raw.nodes) {
-          const key = n.id.startsWith('wd:') ? n.id : `wd:${n.id}`;
-          const meta = metadata.get(key);
-          const coord = meta?.coord;
-          const imageUrl = meta?.imageUrl || (n.isTarget ? c.imageUrl : undefined);
-          const description = meta?.description || (n.isTarget ? c.description : undefined);
-          if (coord) {
-            enrichedNodes.push({ ...n, lng: coord[0], lat: coord[1], imageUrl, description });
-          } else if (n.isTarget) {
-            enrichedNodes.push({ ...n, lng: c.lng, lat: c.lat, imageUrl, description });
+        try {
+          const raw: { nodes: { id: string; label: string; isTarget?: boolean }[]; edges: GraphEdge[] } =
+            typeof c.graph === 'string' ? JSON.parse(c.graph) : c.graph;
+
+          const qids = raw.nodes.map((n) => n.id);
+          const metadata = await fetchNodeMetadata(qids);
+          const enrichedNodes: EnrichedNode[] = [];
+
+          for (const n of raw.nodes) {
+            const key = n.id.startsWith('wd:') ? n.id : `wd:${n.id}`;
+            const meta = metadata.get(key);
+            const coord = meta?.coord;
+            const imageUrl = meta?.imageUrl || (n.isTarget ? c.imageUrl : undefined);
+            const description = meta?.description || (n.isTarget ? c.description : undefined);
+
+            if (coord) {
+              enrichedNodes.push({ ...n, lng: coord[0], lat: coord[1], imageUrl, description });
+            } else if (n.isTarget) {
+              enrichedNodes.push({ ...n, lng: c.lng, lat: c.lat, imageUrl, description });
+            }
           }
+
+          const validIds = new Set(enrichedNodes.map((n) => n.id));
+          const enrichedEdges = raw.edges.filter((e) => validIds.has(e.nodeA) && validIds.has(e.nodeB));
+          out[c.id] = { nodes: enrichedNodes, edges: enrichedEdges };
+        } catch (e) {
+          console.error(`Failed to parse graph for candidate ${c.name}:`, e);
         }
-        const validIds = new Set(enrichedNodes.map((n) => n.id));
-        const enrichedEdges = raw.edges.filter((e) => validIds.has(e.nodeA) && validIds.has(e.nodeB));
-        out[c.id] = { nodes: enrichedNodes, edges: enrichedEdges };
       }
       if (!cancelled) setEnrichedGraphs(out);
     })();
@@ -94,8 +108,6 @@ function ResultsPageInner() {
     if (activePinId !== null || isAnalysisExpanded) {
       setActivePinId(null);
       setIsAnalysisExpanded(false);
-      // We deliberately do NOT trigger cameraTrigger here.
-      // The user wants to stay zoomed in where they are, just clear the sidebar/selection.
     }
   };
 
@@ -116,7 +128,7 @@ function ResultsPageInner() {
     );
   }
 
-  const textIsLong = (activeCandidate?.summary?.length || 0) > 150;
+  const textIsLong = (activeCandidate?.summary?.length || activeCandidate?.description?.length || 0) > 150;
 
   return (
     <div className="flex flex-col h-screen overflow-hidden bg-[#ffffff] font-sans">
@@ -181,7 +193,7 @@ function ResultsPageInner() {
             <div className="flex-1 overflow-y-auto px-6 flex flex-col gap-5 pb-4 no-scrollbar">
               <div className="min-h-[60px]">
                 <p className={`text-sm leading-relaxed text-[#ffffff]/90 transition-all ${isTextExpanded || !textIsLong ? '' : 'line-clamp-3'}`}>
-                  {activeCandidate.summary}
+                  {activeCandidate.summary || activeCandidate.description || "No analysis available for this location."}
                 </p>
                 <div className="mt-2 h-[18px]">
                   {textIsLong && (

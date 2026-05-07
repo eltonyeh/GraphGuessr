@@ -3,3 +3,5 @@ uvicorn[standard]~=0.37.0
 pydantic~=2.11.7
 openai
 requests
+httpx
+python-dotenv
