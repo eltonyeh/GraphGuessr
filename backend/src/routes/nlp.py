@@ -1,202 +1,148 @@
 from fastapi import APIRouter
-# from fastapi.responses import StreamingResponse
 import logging
 import json
 import asyncio
+import time
+import concurrent.futures
 
-from models.schemas import TestData, UserMessage, PromptResponse
+from models.schemas import UserMessage, PromptResponse
 from routes.helper import (
-    call_gemini, query_wikidata, resolve_wikidata_ids,
-    parse_spatial_result, build_graph, get_coords_by_qid
+    call_gemini, query_wikidata, gather_wikidata_candidates,
+    build_graph, get_coords_by_qid, generate_ego_query,
+    generate_spatial_query, generate_path_query, load_golden_cache
 )
-from routes.prompts import Phase_0_Template, Phase_1_Template, Phase_2_Template, coordinates_prompt
+from routes.prompts import (
+    Phase_0_Template, Phase_1_Template, Phase_1_2_Template,
+    Phase_2_Template, Phase_2_5_Template
+)
 
 router = APIRouter(prefix="/nlp", tags=["NLP"])
 logger = logging.getLogger(__name__)
 
-# def _sse(payload: dict) -> str:
-#     return f"data: {json.dumps(payload)}\n\n"
 
+async def _process_location(target_loc_data: dict, extracted_themes: list, idx: int) -> dict:
+    """Processes a single location candidate through Phases 1 to 3."""
+    t_start = time.time()
+    search_name = target_loc_data['search_name']
 
-async def _run_phase1(location: str) -> dict:
-    phase_1_output = await asyncio.to_thread(call_gemini, Phase_1_Template(location))
-    phase_1_output = json.loads(phase_1_output)
-    target = phase_1_output["target_name_search"]
-    locs = [target] + phase_1_output["hallmark_nodes_search"]
-    logger.info(locs)
-    loc_to_qid = await asyncio.to_thread(resolve_wikidata_ids, locs[:10])
-    # TODO: What if the qid is not found? Do we skip this node?
-    return {
-        "phase_1_output": phase_1_output,
-        "target": target,
-        "locations": locs,
-        "loc_to_qid": loc_to_qid,
-    }
-
-
-async def _run_phase2(state: dict) -> dict:
-    target = state["target"]
-    loc_to_qid = state["loc_to_qid"]
-    locations = state["locations"]
-    logger.info("?")
-    neighboring_coordinates = await asyncio.to_thread(call_gemini, coordinates_prompt(loc_to_qid[target]))
-    logger.info(neighboring_coordinates)
-    raw = await asyncio.to_thread(call_gemini, Phase_2_Template(loc_to_qid[target], neighboring_coordinates))
-    three_queries = json.loads(raw)
-    logger.info(three_queries)
-    # ego_queries: not useful (TODO: remove from Phase 2 prompt)
-    ego_result = await asyncio.to_thread(query_wikidata, three_queries["ego_queries"])
-    logger.info(ego_result)
-    spatial_result = await asyncio.to_thread(query_wikidata, three_queries["spatial_query"])
-    logger.info(spatial_result)
-    loc_to_qid, locations = parse_spatial_result(spatial_result, loc_to_qid, locations)
-    logger.info("!")
-    path_template = three_queries["path_template"]
-    path_results = {}
-    for node in locations[1:10]:
-        if loc_to_qid.get(node) is None:
-            logger.warning(f"Skipping path query for '{node}' due to missing Q-ID")
-            continue
-        try:
-            logger.info(f"{loc_to_qid[target]} - {loc_to_qid[node]}...")
-            q = (path_template
-                 .replace("{{TARGET_ID}}", loc_to_qid[target])
-                 .replace("{{NODE_ID}}", loc_to_qid[node]))
-            path_results[node] = await asyncio.to_thread(query_wikidata, q)
-        except Exception as e:
-            logger.warning(f"Error processing node '{node}': {e}")
-
-    state.update({
-        "neighboring_coordinates": neighboring_coordinates,
-        "ego_result": ego_result,
-        "spatial_result": spatial_result,
-        "path_results": path_results,
-        "loc_to_qid": loc_to_qid,
-        "locations": locations,
-    })
-    return state
-
-
-async def _run_phase3(state: dict, idx: int) -> dict:
-    target = state["target"]
-    loc_to_qid = state["loc_to_qid"]
-    
     try:
-        logger.info(loc_to_qid[target])
-        target_lat, target_lng = await asyncio.to_thread(get_coords_by_qid, loc_to_qid[target])
+        # --- PHASE 1: Hallmarks ---
+        p1_prompt = Phase_1_Template(json.dumps({
+            "search_name": search_name,
+            "match_reasoning": target_loc_data['match_reasoning'],
+            "extracted_themes": extracted_themes
+        }))
+        p1_out = json.loads(await asyncio.to_thread(call_gemini, p1_prompt))
+        target_name = p1_out["target_name_search"]
+        hallmarks = p1_out["hallmark_nodes_search"]
+
+        # --- PHASE 1.5: Disambiguation ---
+        # Critical resolution: 1s, 2s retries for target
+        candidate_payload = await asyncio.to_thread(gather_wikidata_candidates, target_name, hallmarks)
+        p1_5_prompt = Phase_1_2_Template(json.dumps({
+            "Context": {"target_persona": p1_out["target_persona"],
+                        "match_reasoning": target_loc_data["match_reasoning"]},
+            **candidate_payload
+        }))
+        resolved_qids = json.loads(await asyncio.to_thread(call_gemini, p1_5_prompt))
+        target_qid = resolved_qids.get(target_name) or resolved_qids.get("Resolved_Target_Name")
+
+        if not target_qid:
+            raise ValueError(f"Could not resolve Q-ID for {target_name}")
+
+        # --- PHASE 2: Ontology ---
+        cache_json = load_golden_cache()
+        p2_prompt = Phase_2_Template(target_name, p1_out["target_persona"], json.dumps(extracted_themes),
+                                     json.dumps(cache_json))
+        p2_out = json.loads(await asyncio.to_thread(call_gemini, p2_prompt))
+
+        # --- DATABASE: Ego & Spatial ---
+        ego_q = generate_ego_query(target_qid, p2_out["selected_properties"])
+        ego_result = await asyncio.to_thread(query_wikidata, ego_q, [0.5])  # Minor retry
+
+        spatial_q = generate_spatial_query(p2_out["bounding_box"], p2_out["selected_classes"])
+        spatial_result = await asyncio.to_thread(query_wikidata, spatial_q)
+
+        raw_spatial_nodes = {}
+        if spatial_result and "results" in spatial_result:
+            for b in spatial_result["results"]["bindings"]:
+                qid = b["neighbor"]["value"].split("/")[-1]
+                label = b["neighborLabel"]["value"]
+                if qid != target_qid: raw_spatial_nodes[label] = qid
+
+        # --- PHASE 2.5: Pruning ---
+        filtered_spatial_nodes = raw_spatial_nodes
+        if len(raw_spatial_nodes) > 6:
+            p2_5_prompt = Phase_2_5_Template(target_name, json.dumps(extracted_themes), json.dumps(raw_spatial_nodes))
+            p2_5_out = json.loads(await asyncio.to_thread(call_gemini, p2_5_prompt))
+            approved_qids = p2_5_out.get("filtered_spatial_nodes", [])
+            filtered_spatial_nodes = {n: q for n, q in raw_spatial_nodes.items() if q in approved_qids}
+
+        # --- PATHFINDING (Threaded) ---
+        valid_hallmarks = {n: q for n, q in resolved_qids.items() if q and n != target_name}
+        nodes_to_connect = {**valid_hallmarks, **filtered_spatial_nodes}
+
+        path_results = {}
+
+        def _fetch(n_name, n_qid):
+            return n_qid, query_wikidata(generate_path_query(target_qid, n_qid))
+
+        with concurrent.futures.ThreadPoolExecutor(max_workers=3) as executor:
+            loop = asyncio.get_event_loop()
+            tasks = [loop.run_in_executor(executor, _fetch, name, qid) for name, qid in nodes_to_connect.items()]
+            for task in await asyncio.gather(*tasks):
+                qid, res = task
+                path_results[f"wd:{qid}"] = res
+
+        # --- PHASE 3: Assembly ---
+        graph = build_graph(f"wd:{target_qid}", target_name, ego_result, spatial_result, path_results, nodes_to_connect)
+
+        # Meta-data fetch
+        try:
+            lat, lng = await asyncio.to_thread(get_coords_by_qid, target_qid)
+        except:
+            lat, lng = None, None
+
+        logger.info(f"Successfully built graph for {target_name} in {time.time() - t_start:.2f}s")
+        return {
+            "id": idx,
+            "name": target_name,
+            "lat": lat, "lng": lng,
+            "probability": 90,
+            "label": f"{target_name}",
+            "description": p1_out.get("target_persona", ""),
+            "summary": p1_out.get("target_persona", "No summary available."),
+            "wikiUrl": f"https://www.wikidata.org/wiki/{target_qid}",
+            "graph": graph
+        }
+
     except Exception as e:
-        logger.warning(f"Could not get coordinates for '{target}': {e}")
-        target_lat, target_lng = None, None
-
-    graph = build_graph(loc_to_qid[target], target, state["ego_result"], state["spatial_result"], state["path_results"])
-
-    return {
-        "id": idx,
-        "name": target,
-        "lat": target_lat,
-        "lng": target_lng,
-        "probability": 51,          # TODO: ask LLM
-        "label": f"{target} (51%)",
-        "description": state["phase_1_output"].get("target_persona", ""),
-        "wikiUrl": f"http://www.wikidata.org/entity/{loc_to_qid[target]}",
-        "imageUrl": "",             # TODO: fetch from Wikidata/Wikipedia
-        "summary": "",              # TODO: ask LLM
-        "graph": graph,
-    }
-
-
-# async def _full_pipeline(user_description: str):
-    
-#         # yield _sse({"phase": "error", "message": str(e)})
+        logger.error(f"Failed to process location {search_name}: {e}")
+        return None
 
 
 @router.post("/prompt", response_model=PromptResponse)
 async def receive_prompt(user_msg: UserMessage):
-    # logger.info(f"Received prompt: {user_msg.message}")
-    # return StreamingResponse(_full_pipeline(user_msg.message), media_type="text/event-stream")
-    # return _full_pipeline("user_msg.message")
-
-
-    user_description = """
-is a vibrant capital known for blending modern skyscrapers with historic temples and night markets.
-The city is famous for its rich street food culture, efficient metro system, and lively neighborhoods such as Ximending.
-Surrounded by mountains and hot springs, Taipei offers a mix of urban energy and natural beauty that attracts visitors from around the world."""
     try:
-        # Phase 0: infer locations from free-text description
-        raw = await asyncio.to_thread(call_gemini, Phase_0_Template(user_description))
-        inferred = []
-        try:
-            inferred = json.loads(raw)[:]
-        except json.JSONDecodeError:
-            # yield _sse({"phase": "error", "message": "Invalid JSON from Phase 0"})
-            return
+        # Phase 0: The only blocking call
+        raw_p0 = await asyncio.to_thread(call_gemini, Phase_0_Template(user_msg.message))
+        p0_out = json.loads(raw_p0)
 
-        logger.info(inferred)
-        total = len(inferred)
-        # yield _sse({"phase": "phase0", "status": "complete", "locations": inferred})
+        # Run all 3 candidate locations in parallel to save time
+        tasks = [
+            _process_location(loc_data, p0_out["extracted_themes"], i)
+            for i, loc_data in enumerate(p0_out["inferred_locations"])
+        ]
+        results = await asyncio.gather(*tasks)
+        candidates = [r for r in results if r is not None]
 
-        # Phase 1 for ALL locations
-        states = {}
-        for index, location in enumerate(inferred):
-            try:
-                states[location] = await _run_phase1(location)
-                logger.info(location) 
-                logger.info(states[location])
-                # yield _sse({"phase": "phase1", "status": "complete", "location": location,
-                #             "index": index, "total": total, "data": states[location]["phase_1_output"]})
-            except Exception as e:
-                logger.warning(f"Phase 1 failed for '{location}': {e}")
-                # yield _sse({"phase": "error", "location": location, "message": str(e)})
-
-        # Phase 2 for ALL locations
-        for index, location in enumerate(inferred):
-            state = states.get(location)
-            if state is None:
-                continue
-            if state["loc_to_qid"].get(state["target"]) is None:
-                # yield _sse({"phase": "error", "location": location,
-                #             "message": f"Could not resolve '{state['target']}' to a Wikidata Q-ID"})
-                states.pop(location)
-                continue
-            try:
-                states[location] = await _run_phase2(state)
-                logger.info(states[location])
-                # yield _sse({"phase": "phase2", "status": "complete", "location": location,
-                #             "index": index, "total": total})
-            except Exception as e:
-                logger.warning(f"Phase 2 failed for '{location}': {e}")
-                # yield _sse({"phase": "error", "location": location, "message": str(e)})
-                states.pop(location)
-
-        candidates = []
-        # Phase 3 for ALL locations
-        for index, location in enumerate(inferred):
-            state = states.get(location)
-            if state is None:
-                continue
-            try:
-                target_info = await _run_phase3(state, index)
-                candidates.append(target_info)
-                logger.info(target_info)
-                # yield _sse({"phase": "phase3", "status": "complete", "location": location,
-                #             "index": index, "total": total, "data": target_info})
-            except Exception as e:
-                logger.warning(f"Phase 3 failed for '{location}': {e}")
-                # yield _sse({"phase": "error", "location": location, "message": str(e)})
-
-        # yield _sse({"phase": "all_complete", "total": total})
         return PromptResponse(
-                received_message="user_msg.message",
-                sparql="sparql",
-                candidates=json.dumps(candidates),
-                status="test"
-            )
+            received_message=user_msg.message,
+            sparql="See individual candidate graphs",
+            candidates=json.dumps(candidates),
+            status="success"
+        )
 
     except Exception as e:
-        logger.exception("Full pipeline error")
-        return PromptResponse(
-                received_message=user_msg.message,
-                sparql="sparql",
-                candidates="candidates",
-                status="failed"
-            )
+        logger.exception("NLP Pipeline Crash")
+        return PromptResponse(received_message=user_msg.message, sparql="", candidates="[]", status="failed")

@@ -116,7 +116,7 @@ function ResultsPageInner() {
     );
   }
 
-  const textIsLong = activeCandidate ? activeCandidate.summary.length > 150 : false;
+  const textIsLong = (activeCandidate?.summary?.length || 0) > 150;
 
   return (
     <div className="flex flex-col h-screen overflow-hidden bg-[#ffffff] font-sans">

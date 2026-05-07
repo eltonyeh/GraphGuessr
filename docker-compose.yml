@@ -20,10 +20,16 @@ services:
       context: ./backend/
       dockerfile: ./Dockerfile
       target: base
+    env_file:
+      - .env
     volumes:
       - ./backend/src:/usr/src/app
     ports:
       - "8000:8000"
+    deploy:
+      resources:
+        limits:
+          memory: 4G      # Maximum it can ever use
 
   microservice:
     image: microservice:latest

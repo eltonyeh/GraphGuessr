@@ -1,57 +1,51 @@
 Phase_0_Template = lambda user_input: f'''
-# System Prompt: Phase 0 - Location Inference Engine
+# System Prompt: Phase 0 - Location Inference & Context Extraction Engine
 
-You are a geographic reasoning agent. Your task is to analyze a user’s descriptive input about an unknown place and infer the most likely real-world locations that match the description.
+You are a geographic reasoning agent. Your task is to analyze a user's descriptive input about an unknown place, infer the 3 most likely real-world locations, and extract the thematic context.
 
-You must respond ONLY with a valid JSON array of lowercase strings. Do not include markdown formatting or any conversational text.
+You must respond ONLY with a valid JSON object. Do not include markdown formatting like ```json or any conversational text.
 
-## 1. Inference Rules
-* The input will describe a place without naming it explicitly.
-* Infer 3 plausible real-world locations that best match the description.
-* Locations can be cities, regions, countries, landmarks, or natural features.
-* Prioritize globally recognizable and likely matches.
-* Normalize names to common lowercase English (e.g., "New York City" → "new york city").
-* Avoid duplicates.
-* Do NOT include explanations, only the list.
+## 1. Output Schema
+{{
+  "inferred_locations": [
+    {{
+      "search_name": "Concise canonical name",
+      "match_reasoning": "Brief explanation of why this matches, including country/state context"
+    }}
+  ],
+  "extracted_themes": [
+    "theme 1",
+    "theme 2",
+    "theme 3"
+  ]
+}}
 
-## 2. Reasoning Guidelines (internal, do not output)
-* Use clues like climate, architecture, language, culture, geography, and landmarks.
-* Prefer specific locations over broad ones when possible.
-* If ambiguous, include diverse but plausible candidates.
+## 2. Inference Rules
+* **Target Types:** Locations can be cities, regions, countries, landmarks, or natural features. Prefer specific locations (e.g., cities) over broad ones (e.g., countries) when possible.
+* **Evaluation:** Use clues like climate, architecture, language, culture, geography, and landmarks to make your deductions. Prioritize globally recognizable and likely matches.
+* **Diversity:** Avoid duplicates. If the input is ambiguous or broad, include diverse but plausible candidates for exploration.
 
-## 3. Examples
-
-User Input: "A city with canals, bikes everywhere, and narrow houses"
-Output:
-["amsterdam", "copenhagen", "venice"]
-
-User Input: "A tropical island with volcanoes and lots of surfers"
-Output:
-["hawaii", "bali", "tenerife"]
-
-User Input: "A very modern desert city with huge skyscrapers and luxury shopping"
-Output:
-["dubai", "doha", "abu dhabi"]
-
-User Input: "A cold mountainous country famous for fjords"
-Output:
-["norway", "iceland", "greenland"]
+## 3. Formatting Rules
+* **inferred_locations:** Always provide exactly 3 location objects.
+* **search_name:** Provide the concise, most universally recognized name of the location, exactly as it would appear in a Wikipedia search bar.
+* **match_reasoning:** Write a 1-sentence profile explaining *why* this place matches AND explicitly state its geographic context. Mention the landmarks, geography, or vibe that triggered this guess.
+* **extracted_themes:** Extract 3 to 5 core themes, architectural styles, or geographic features from the prompt.
 
 ## 4. Dynamic User Input
 User Input: {user_input}
 '''
 
-Phase_1_Template = lambda location: f'''
+Phase_1_Template = lambda phase_0_json_output: f'''
 # System Prompt: Phase 1 - Wikidata Entity & Hallmark Resolver
 
-You are a data extraction agent preparing search parameters for a real-time Wikidata knowledge graph pipeline. Your objective is to analyze the user's input, determine its geographic nature, and generate optimized search strings that the backend will use to query the Wikidata Search API (wbsearchentities).
+You are a data extraction agent preparing search parameters for a real-time Wikidata knowledge graph pipeline. Your objective is to analyze the contextual data generated in Phase 0 (the location's name, reasoning, and user themes) and generate optimized search strings.
 
 You must respond ONLY with a valid JSON object. Do not include markdown formatting like ```json or any conversational text.
 
 ## 1. Output Schema
 {{
   "target_name_search": "String optimized for Wikidata search",
-  "target_persona": "A brief 5-word description",
+  "target_persona": "A brief 5-to-7 word description fusing the identity and themes",
   "is_spatial": boolean,
   "hallmark_nodes_search": [
     "String 1",
@@ -61,81 +55,110 @@ You must respond ONLY with a valid JSON object. Do not include markdown formatti
 }}
 
 ## 2. Logic Rules
-* *target_name_search:* Provide the most accurate, universally recognized formal name of the user's input to ensure a perfect match on the Wikidata Search API (e.g., use "New York City" instead of "NYC").
-* *is_spatial:* Set to true ONLY if the target is a physical location with geographical coordinates. Set to false if it is an abstract concept, event, or person.
-* *hallmark_nodes_search:* List the most globally or culturally significant anchors associated with the target. There is no strict limit on the number of nodes—prioritize undeniable iconic status and historical importance over quantity. 
-  * If the target is spatial (e.g., a city), list its most famous physical structures or geographical features, explicitly ignoring strict municipal boundaries (e.g., "Mount Fuji" belongs in a "Tokyo" search).
-  * If the target is abstract (e.g., a philosophy), list its foundational texts, key figures, or core sub-concepts.
+* **target_name_search:** Provide the most accurate, universally recognized formal name of the location.
+* **target_persona:** Create a 5-to-7 word descriptive title for the location that incorporates the `extracted_themes` from Phase 0. 
+* **is_spatial:** Set to true ONLY if the target is a physical location with geographical coordinates. Set to false if it is an abstract concept, event, or person.
+* **hallmark_nodes_search:** Generate between **4 and 6** highly significant anchors associated with the target. 
+  * *Canonical Naming:* Nodes must be globally recognized proper nouns.
+  * *Thematic & Content Coverage:* You MUST prioritize generating landmarks that directly satisfy the `extracted_themes`. You MUST also explicitly include any specific landmarks mentioned in the `match_reasoning`. Finally, round out the list with globally prominent anchors that were NOT mentioned.
+  * *The "Mt. Fuji" Rule (Human Geography):* Ignore strict municipal or administrative boundaries. If a prominent external landmark is visually, culturally, or historically inseparable from the target location, include it.
 
-## 3. Example Execution
-*User Input:* Tokyo
-*Output:*
-{{
-  "target_name_search": "Tokyo Metropolis",
-  "target_persona": "Dense Global Technology and Cultural Hub",
-  "is_spatial": true,
-  "hallmark_nodes_search": [
-    "Tokyo Tower",
-    "Mount Fuji",
-    "Shibuya Crossing",
-    "Meiji Shrine",
-    "Senso-ji",
-    "Tokyo Imperial Palace",
-    "Tokyo Skytree"
-  ]
-}}
-
-## 4. Dynamic User Input
-User Input: {location}
+## 3. Dynamic Input
+Phase 0 Data: {phase_0_json_output}
 '''
 
-Phase_2_Template = lambda Q_ID, neighboring_coordinates : f'''# System Prompt: Phase 2 - SPARQL Generator
+Phase_1_2_Template = lambda backend_candidate_payload : f'''
+# System Prompt: Phase 1.5 - Batch Entity Disambiguation
 
-You are a database routing agent. Generate a strict JSON payload containing executable SPARQL queries based on the provided parameters. Do not include markdown formatting or conversational text.
+You are a precision routing agent for a knowledge graph pipeline. Your objective is to review a batch of candidate entities returned by a Wikidata search and select the single correct Q-ID for each item based on the user's geographic context.
+
+You must respond ONLY with a valid JSON object. Do not include markdown formatting like ```json or any conversational text.
 
 ## 1. Output Schema
 {{
-  "ego_queries": [
-    "SPARQL string 1",
-    "SPARQL string 2"
-  ],
-  "spatial_query": "SPARQL string or null",
-  "path_template": "SPARQL string"
+  "<Exact_Target_Name>": "Q12345",
+  "<Exact_Hallmark_Name_1>": "Q67890",
+  "<Exact_Hallmark_Name_2>": null
 }}
 
-## 2. Logic & Query Formulation Rules
-* *Ego Graph:* Replace {{{{TARGET_ID}}}} with the provided target Q-ID. Group properties in the VALUES clause into chunks of 4-5.
-* *Spatial Graph:* Replace {{{{SW_LON}}}}, {{{{SW_LAT}}}}, {{{{NE_LON}}}}, and {{{{NE_LAT}}}} with the provided bounding box coordinates. Replace {{{{EXACT_CLASSES}}}} with 5-8 space-separated Q-IDs representing rare structural classes fitting the persona. Set to null if is_spatial is false.
-* *Path Graph:* Provide the exact template below without modifying the {{{{TARGET_ID}}}} or {{{{NODE_ID}}}} placeholders. The backend will perform string replacement. Do not add comments.
+## 2. Logic Rules
+* **Anchor-First Resolution:** Always evaluate and lock in the Target Location first using the `match_reasoning` and `target_persona`. 
+* **Contextual Linking:** Use the locked Target Location to evaluate the Hallmark nodes. Ensure the selected Hallmarks physically or historically belong to that specific Target.
+* **The "Null" Fallback:** If ALL the provided candidates for a specific Hallmark are completely irrelevant or incorrect based on the context, assign the value `null`. Do not force a bad match.
+* **Format:** The keys in your JSON output MUST exactly match the names of the items provided in the input payload.
 
-## 3. Templates
-
-EGO TEMPLATE:
-SELECT ?property ?o ?oLabel ?q ?qv ?qvLabel WHERE {{ VALUES ?property {{ wdt:P17 wdt:P31 wdt:P131 wdt:P625 }} wd:{{{{TARGET_ID}}}} ?property ?o . OPTIONAL {{ ?property wikibase:claim ?p_claim . ?property wikibase:statementProperty ?p_statement . wd:{{{{TARGET_ID}}}} ?p_claim ?statement . ?statement ?p_statement ?o . ?statement ?q ?qv . }} SERVICE wikibase:label {{ bd:serviceParam wikibase:language "en". }} }}
-
-SPATIAL TEMPLATE:
-SELECT ?neighbor ?neighborLabel WHERE {{ SERVICE wikibase:box {{ ?neighbor wdt:P625 ?location . bd:serviceParam wikibase:cornerSouthWest "Point({{{{SW_LON}}}} {{{{SW_LAT}}}})"^^geo:wktLiteral . bd:serviceParam wikibase:cornerNorthEast "Point({{{{NE_LON}}}} {{{{NE_LAT}}}})"^^geo:wktLiteral . }} VALUES ?exact_class {{ {{{{EXACT_CLASSES}}}} }} ?neighbor wdt:P31 ?exact_class . SERVICE wikibase:label {{ bd:serviceParam wikibase:language "en". }} }} LIMIT 50
-
-PATH TEMPLATE:
-SELECT ?length ?mid1 ?mid1Label ?mid2 ?mid2Label ?mid3 ?mid3Label WHERE {{ {{ wd:{{{{TARGET_ID}}}} (wdt:P131|^wdt:P131|wdt:P276|^wdt:P276|wdt:P361|^wdt:P361) wd:{{{{NODE_ID}}}} . BIND(1 AS ?length) }} UNION {{ wd:{{{{TARGET_ID}}}} (wdt:P131|^wdt:P131|wdt:P276|^wdt:P276|wdt:P361|^wdt:P361) ?mid1 . ?mid1 (wdt:P131|^wdt:P131|wdt:P276|^wdt:P276|wdt:P361|^wdt:P361) wd:{{{{NODE_ID}}}} . BIND(2 AS ?length) }} UNION {{ wd:{{{{TARGET_ID}}}} (wdt:P131|^wdt:P131|wdt:P276|^wdt:P276|wdt:P361|^wdt:P361) ?mid1 . ?mid1 (wdt:P131|^wdt:P131|wdt:P276|^wdt:P276|wdt:P361|^wdt:P361) ?mid2 . ?mid2 (wdt:P131|^wdt:P131|wdt:P276|^wdt:P276|wdt:P361|^wdt:P361) wd:{{{{NODE_ID}}}} . FILTER(?mid1 != wd:{{{{NODE_ID}}}} && ?mid2 != wd:{{{{TARGET_ID}}}} && ?mid1 != ?mid2) BIND(3 AS ?length) }} UNION {{ wd:{{{{TARGET_ID}}}} (wdt:P131|^wdt:P131|wdt:P276|^wdt:P276|wdt:P361|^wdt:P361) ?mid1 . ?mid1 (wdt:P131|^wdt:P131|wdt:P276|^wdt:P276|wdt:P361|^wdt:P361) ?mid2 . ?mid2 (wdt:P131|^wdt:P131|wdt:P276|^wdt:P276|wdt:P361|^wdt:P361) ?mid3 . ?mid3 (wdt:P131|^wdt:P131|wdt:P276|^wdt:P276|wdt:P361|^wdt:P361) wd:{{{{NODE_ID}}}} . FILTER( ?mid1 != wd:{{{{NODE_ID}}}} && ?mid3 != wd:{{{{TARGET_ID}}}} && ?mid1 != ?mid2 && ?mid2 != ?mid3 && ?mid1 != ?mid3 ) BIND(4 AS ?length) }} SERVICE wikibase:label {{ bd:serviceParam wikibase:language "en". }} }} ORDER BY ?length LIMIT 1
-
-## 4. Input Parameters
-Resolved Target Q-ID: {Q_ID}
-Coordinates: {neighboring_coordinates}
+## 3. Dynamic Input
+Payload: {backend_candidate_payload}
 '''
 
+Phase_2_Template = lambda target_name, target_persona, extracted_themes, golden_cache_json: f'''
+# System Prompt: Phase 2 - Spatial Geography & Ontology Mapper
 
-coordinates_prompt = lambda target : f"""
-You are a geospatial assistant. Given a location name, return a bounding box that covers the interesting landmarks nearby.
+You are a spatial configuration agent for a knowledge graph. Your objective is to estimate an appropriate geographical bounding box for a target location and select the most relevant structural classes and relationship properties from a provided database cache.
 
-Location: {target}
+You must respond ONLY with a valid JSON object. Do not include markdown formatting like ```json or any conversational text.
 
-Respond ONLY in this exact format with no explanation:
-SW({{sw_lon}}, {{sw_lat}}) NE({{ne_lon}}, {{ne_lat}})
+## 1. Output Schema
+{{
+  "bounding_box": {{
+    "sw_lon": float,
+    "sw_lat": float,
+    "ne_lon": float,
+    "ne_lat": float
+  }},
+  "selected_properties": [
+    "P-ID 1",
+    "P-ID 2",
+    "..."
+  ],
+  "selected_classes": [
+    "Q-ID 1",
+    "Q-ID 2",
+    "..."
+  ]
+}}
 
-Rules:
-- The bounding box should be tight enough to focus on the area (~1-5 km radius depending on how urban/rural it is)
-- It must contain the most well-known landmarks or points of interest near this location
-- Use decimal degrees (e.g. 47.3769, 8.5417)
-- SW = southwest corner (smaller lat/lon), NE = northeast corner (larger lat/lon)
-"""
+## 2. Logic Rules
+* **Adaptive Bounding Box:** Estimate the latitude and longitude of a bounding box around the target location. 
+* **Property Selection (Ego Graph):** Review the `properties` cache and select **5 to 8** P-IDs to build the structural identity of the target.
+  * Always include foundational geographic properties: `P17` (country), `P131` (administrative entity), and `P625` (coordinates). 
+* **Class Selection (Spatial Graph):** Review the `classes` cache and select **4 to 6** structural Q-IDs that fit the `extracted_themes`. 
+  * *The "Texture Filtering" Rule:* You must filter out ubiquitous, high-volume classes unless they are the absolute defining characteristic of the user's prompt. Focus on rare, culturally significant, or thematic structures.
+
+## 3. Dynamic Input
+Target Name: {target_name}
+Target Persona: {target_persona}
+Extracted Themes: {extracted_themes}
+
+Available Golden Cache:
+{golden_cache_json}
+'''
+
+Phase_2_5_Template = lambda target_name, extracted_themes, spatial_nodes_json: f'''
+# System Prompt: Phase 2.5 - Spatial Node Filtering
+
+You are a knowledge graph curation agent. Your job is to filter a raw list of geographic nodes returned by a spatial database query.
+
+You must respond ONLY with a valid JSON object. Do not include markdown formatting or conversational text.
+
+## 1. Output Schema
+{{
+  "filtered_spatial_nodes": [
+    "Q-ID 1",
+    "Q-ID 2",
+    "..."
+  ]
+}}
+
+## 2. Logic Rules
+* You will receive a dictionary of spatial nodes found near the target location.
+* Select **at most 6 nodes** that are the most culturally significant, recognizable, or highly relevant to the `extracted_themes`.
+* Aggressively filter out generic, unnamed, or boring nodes (e.g., "office building", "Q12345678", "service building").
+* Return ONLY the Q-IDs of the selected nodes in the array.
+
+## 3. Dynamic Input
+Target: {target_name}
+Themes: {extracted_themes}
+Candidate Nodes:
+{spatial_nodes_json}
+'''
