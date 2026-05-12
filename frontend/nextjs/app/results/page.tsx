@@ -3,10 +3,11 @@
 import { useState, useEffect, Suspense } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import GlobeMap, { CityPin } from '../components/GlobeMap';
+import PipelineLoadingScreen from '../components/PipelineLoadingScreen';
+import { usePipelineProgress } from '../lib/usePipelineProgress';
 import type { EnrichedGraph, EnrichedNode } from '../components/MapKnowledgeGraph';
 import { fetchNodeMetadata } from '../lib/wikidataCoords';
 import type { GraphEdge } from '../lib/graphPath';
-import { API_URL } from '../config';
 
 const MenuIcon = () => (
   <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
@@ -33,26 +34,23 @@ function ResultsPageInner() {
 
   const [cameraTrigger, setCameraTrigger] = useState(0);
 
+  const progress = usePipelineProgress(query);
+
   useEffect(() => {
-    fetch(`${API_URL}/nlp/prompt`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ message: query }),
-    })
-      .then(async (res) => {
-        if (!res.ok) throw new Error(`HTTP Status ${res.status}`);
-        return res.json();
-      })
-      .then((data) => {
-        const parsedCandidates = JSON.parse(data.candidates);
-        setCandidates(parsedCandidates);
-        setActiveCandidate(parsedCandidates[0]);
-      })
-      .catch((err) => {
-        console.error("Fetch/Parse Error:", err);
-        setError(`Error: ${err.message || 'Failed to fetch'}`);
-      });
-  }, [query]);
+    if (progress.error) {
+      setError(`Error: ${progress.error}`);
+    }
+  }, [progress.error]);
+
+  useEffect(() => {
+    if (!progress.finalCandidates) return;
+    if (progress.finalCandidates.length > 0) {
+      setCandidates(progress.finalCandidates);
+      setActiveCandidate(progress.finalCandidates[0]);
+    } else {
+      setError('No candidate locations could be resolved. Try a more specific description.');
+    }
+  }, [progress.finalCandidates]);
 
   useEffect(() => {
     if (candidates.length === 0) return;
@@ -119,12 +117,11 @@ function ResultsPageInner() {
 
   if (candidates.length === 0) {
     return (
-      <div className="flex h-screen w-full items-center justify-center bg-[#2d3250]">
-        <div className="flex flex-col items-center gap-4">
-          <div className="h-10 w-10 animate-spin rounded-full border-4 border-[#676f9d]/30 border-t-[#f9b17a]" />
-          <p className="text-sm font-medium text-[#ffffff]/80">Analyzing location data...</p>
-        </div>
-      </div>
+      <PipelineLoadingScreen
+        query={query}
+        progress={progress}
+        onCancel={() => router.push('/')}
+      />
     );
   }
 
