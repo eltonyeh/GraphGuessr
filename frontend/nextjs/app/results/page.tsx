@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, Suspense } from 'react';
+import { useState, useEffect, useMemo, Suspense } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import GlobeMap, { CityPin } from '../components/GlobeMap';
 import PipelineLoadingScreen from '../components/PipelineLoadingScreen';
@@ -22,10 +22,7 @@ function ResultsPageInner() {
   const searchParams = useSearchParams();
   const query = searchParams.get('q') ?? '';
 
-  const [candidates, setCandidates] = useState<CityPin[]>([]);
-  const [activeCandidate, setActiveCandidate] = useState<CityPin | null>(null);
   const [activePinId, setActivePinId] = useState<number | null>(null);
-  const [error, setError] = useState<string | null>(null);
   const [enrichedGraphs, setEnrichedGraphs] = useState<Record<number, EnrichedGraph>>({});
 
   const [isAnalysisExpanded, setIsAnalysisExpanded] = useState(true);
@@ -36,21 +33,16 @@ function ResultsPageInner() {
 
   const progress = usePipelineProgress(query);
 
-  useEffect(() => {
-    if (progress.error) {
-      setError(`Error: ${progress.error}`);
-    }
-  }, [progress.error]);
-
-  useEffect(() => {
-    if (!progress.finalCandidates) return;
-    if (progress.finalCandidates.length > 0) {
-      setCandidates(progress.finalCandidates);
-      setActiveCandidate(progress.finalCandidates[0]);
-    } else {
-      setError('No candidate locations could be resolved. Try a more specific description.');
-    }
-  }, [progress.finalCandidates]);
+  const candidates = useMemo<CityPin[]>(
+    () => progress.finalCandidates ?? [],
+    [progress.finalCandidates],
+  );
+  const activeCandidate = candidates.find((c) => c.id === activePinId) ?? candidates[0] ?? null;
+  const error = progress.error
+    ? `Error: ${progress.error}`
+    : progress.finalCandidates && progress.finalCandidates.length === 0
+      ? 'No candidate locations could be resolved. Try a more specific description.'
+      : null;
 
   useEffect(() => {
     if (candidates.length === 0) return;
@@ -95,7 +87,6 @@ function ResultsPageInner() {
   }, [candidates]);
 
   const handleCandidateSelect = (c: CityPin) => {
-    setActiveCandidate(c);
     setActivePinId(c.id);
     setCameraTrigger(prev => prev + 1);
     setIsAnalysisExpanded(true);
