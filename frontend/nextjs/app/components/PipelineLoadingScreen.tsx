@@ -30,20 +30,6 @@ const PHASE_LABEL: Record<PhaseKey, string> = {
   phase_3: 'Assembling the graph',
 };
 
-// Median seconds per phase from test_pipeline.py [PERFORMANCE METRICS].
-// Recalibrate after running `python -m routes.test_pipeline` a few times.
-const PHASE_BASELINE_SECONDS: Record<PhaseKey, number> = {
-  phase_0: 2.5,
-  phase_1: 3.0,
-  phase_1_5: 2.5,
-  phase_2: 3.0,
-  db_ego_spatial: 4.5,
-  phase_2_5: 1.5,
-  db_pathfinding: 6.0,
-  phase_3: 1.0,
-};
-
-const TOTAL_BASELINE = Object.values(PHASE_BASELINE_SECONDS).reduce((a, b) => a + b, 0);
 const CANDIDATE_SLOTS = 3;
 
 type RowState = 'pending' | 'current' | 'done';
@@ -116,9 +102,6 @@ export default function PipelineLoadingScreen({ query, progress, onCancel }: Pro
   const completedCount = GLOBAL_PHASE_ORDER.filter(p => rowStates[p] === 'done').length;
   const macroPct = Math.min(100, Math.round((completedCount / GLOBAL_PHASE_ORDER.length) * 100));
 
-  const overrun = elapsedSec > TOTAL_BASELINE * 2;
-  const remaining = Math.max(0, TOTAL_BASELINE - elapsedSec);
-
   const inferred = progress.inferredCandidates;
   type Slot = { idx: number; name: string } | null;
   const slots: Slot[] = inferred
@@ -126,17 +109,9 @@ export default function PipelineLoadingScreen({ query, progress, onCancel }: Pro
     : Array(CANDIDATE_SLOTS).fill(null);
 
   return (
-    <div className="relative flex h-screen w-full items-center justify-center overflow-hidden bg-[#2d3250]">
-      <div
-        className="pointer-events-none absolute inset-0 scale-110 opacity-40"
-        aria-hidden
-      >
-        <GlobeVisualization />
-      </div>
-      <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_center,_transparent_0%,_#2d3250_85%)]" />
-
-      <div className="relative z-10 w-full max-w-2xl px-6">
-        <div className="rounded-2xl border border-[#676f9d]/30 bg-[#2d3250]/70 p-8 shadow-[0_20px_60px_rgba(0,0,0,0.4)] backdrop-blur-xl">
+    <div className="relative flex h-screen w-full overflow-hidden bg-[#2d3250]">
+      <div className="relative z-10 flex w-1/2 items-center justify-center px-8">
+        <div className="w-full max-w-xl rounded-2xl border border-[#676f9d]/30 bg-[#2d3250]/70 p-8 shadow-[0_20px_60px_rgba(0,0,0,0.4)] backdrop-blur-xl">
           <div className="flex items-start justify-between gap-4">
             <div className="min-w-0">
               <div className="flex items-center gap-2">
@@ -212,16 +187,15 @@ export default function PipelineLoadingScreen({ query, progress, onCancel }: Pro
                 style={{ width: `${macroPct}%` }}
               />
             </div>
-            <div className="mt-2 flex items-center justify-between text-xs text-[#a9b5df]">
-              <span>Elapsed {formatSeconds(elapsedSec)}</span>
-              <span>
-                {overrun
-                  ? 'Taking longer than usual — almost there…'
-                  : `~${formatSeconds(remaining)} remaining`}
-              </span>
+            <div className="mt-2 text-xs text-[#a9b5df]">
+              Elapsed {formatSeconds(elapsedSec)}
             </div>
           </div>
         </div>
+      </div>
+
+      <div className="relative h-full w-1/2">
+        <GlobeVisualization />
       </div>
     </div>
   );
