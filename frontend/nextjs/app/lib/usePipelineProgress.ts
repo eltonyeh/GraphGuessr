@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import { API_URL } from '../config';
 import type { CityPin } from '../components/GlobeMap';
+import { loadResult, saveResult } from './resultCache';
 
 export type PhaseKey =
   | 'phase_0'
@@ -62,6 +63,12 @@ export function usePipelineProgress(query: string): ProgressState {
   useEffect(() => {
     if (!query) return;
 
+    const cached = loadResult(query);
+    if (cached) {
+      setState({ ...INITIAL_STATE, startedAt: Date.now(), finalCandidates: cached.candidates });
+      return;
+    }
+
     const controller = new AbortController();
     const startedAt = Date.now();
     setState({ ...INITIAL_STATE, startedAt });
@@ -92,7 +99,7 @@ export function usePipelineProgress(query: string): ProgressState {
           while ((sepIdx = buffer.indexOf('\n\n')) !== -1) {
             const frame = buffer.slice(0, sepIdx);
             buffer = buffer.slice(sepIdx + 2);
-            handleFrame(frame, setState);
+            handleFrame(frame, setState, query);
           }
         }
       } catch (err) {
@@ -110,7 +117,7 @@ export function usePipelineProgress(query: string): ProgressState {
   return state;
 }
 
-function handleFrame(frame: string, setState: React.Dispatch<React.SetStateAction<ProgressState>>) {
+function handleFrame(frame: string, setState: React.Dispatch<React.SetStateAction<ProgressState>>, query: string) {
   let eventName = 'message';
   let dataLine = '';
   for (const line of frame.split('\n')) {
@@ -126,10 +133,10 @@ function handleFrame(frame: string, setState: React.Dispatch<React.SetStateActio
     return;
   }
 
-  setState(s => applyEvent(s, eventName, payload));
+  setState(s => applyEvent(s, eventName, payload, query));
 }
 
-function applyEvent(state: ProgressState, event: string, payload: unknown): ProgressState {
+function applyEvent(state: ProgressState, event: string, payload: unknown, query: string): ProgressState {
   switch (event) {
     case 'phase': {
       const p = payload as PhaseEventPayload;
@@ -175,7 +182,9 @@ function applyEvent(state: ProgressState, event: string, payload: unknown): Prog
 
     case 'complete': {
       const p = payload as { candidates: CityPin[] };
-      return { ...state, finalCandidates: p.candidates ?? [] };
+      const candidates = p.candidates ?? [];
+      saveResult(query, candidates);
+      return { ...state, finalCandidates: candidates };
     }
 
     case 'error': {

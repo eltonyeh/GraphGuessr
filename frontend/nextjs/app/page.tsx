@@ -1,16 +1,37 @@
 'use client';
 
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import NatureLanguagePrompt from './components/NatureLanguagePrompt';
 import GlobeVisualization from './components/GlobeVisualization';
+import { parseImportFile, saveResult } from './lib/resultCache';
 
 export default function Home() {
   const [input, setInput] = useState('');
+  const [importError, setImportError] = useState('');
   const router = useRouter();
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
   function handleSubmit() {
     router.push(`/results?q=${encodeURIComponent(input)}`);
+  }
+
+  function handleImport(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = (ev) => {
+      const text = ev.target?.result as string;
+      const result = parseImportFile(text);
+      if (!result) {
+        setImportError('Invalid file format.');
+        return;
+      }
+      saveResult(result.query, result.candidates);
+      router.push(`/results?q=${encodeURIComponent(result.query)}`);
+    };
+    reader.readAsText(file);
+    e.target.value = '';
   }
 
   return (
@@ -40,7 +61,26 @@ export default function Home() {
             />
           </div>
 
-          <div className="mt-20">
+          <div className="mt-4 flex items-center gap-3">
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept="application/json,.json"
+              className="hidden"
+              onChange={handleImport}
+            />
+            <button
+              onClick={() => { setImportError(''); fileInputRef.current?.click(); }}
+              className="text-sm font-semibold text-[#676f9d] transition-colors hover:text-[#a9b5df]"
+            >
+              ↑ Or import saved results
+            </button>
+            {importError && (
+              <span className="text-sm text-red-400">{importError}</span>
+            )}
+          </div>
+
+          <div className="mt-16">
             <p className="text-[11px] font-bold uppercase tracking-[0.25em] text-[#676f9d]">
               ETH Zürich • XAIML • Group 14
             </p>

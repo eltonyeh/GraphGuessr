@@ -8,6 +8,7 @@ import { usePipelineProgress } from '../lib/usePipelineProgress';
 import type { EnrichedGraph, EnrichedNode } from '../components/MapKnowledgeGraph';
 import { fetchNodeMetadata } from '../lib/wikidataCoords';
 import type { GraphEdge } from '../lib/graphPath';
+import { exportResult } from '../lib/resultCache';
 
 const MenuIcon = () => (
   <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
@@ -129,6 +130,14 @@ function ResultsPageInner() {
           ← New query
         </button>
         <span className="ml-5 text-xl font-extrabold tracking-tight text-[#2d3250]">GraphGuessr</span>
+        <div className="ml-auto">
+          <button
+            onClick={() => exportResult(query, candidates)}
+            className="rounded-full border border-[#676f9d]/40 bg-transparent px-5 py-2 text-sm font-semibold text-[#424769] transition-colors hover:bg-[#676f9d]/10"
+          >
+            ↓ Export
+          </button>
+        </div>
       </div>
 
       <div className="flex-1 relative overflow-hidden bg-[#2d3250]">
