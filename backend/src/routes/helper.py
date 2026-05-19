@@ -1,8 +1,9 @@
 import os
-import requests
+import httpx
 import openai
 import time
 import json
+import asyncio
 from dotenv import load_dotenv
 
 # Load the environment variables from the .env file
@@ -15,6 +16,7 @@ client = openai.OpenAI(
 
 
 def call_gemini(prompt: str) -> str:
+    # This remains synchronous as the openai library's async client might have a different setup
     response = client.chat.completions.create(
         model="gemini/ggap/gemini-3-flash-preview",
         messages=[
@@ -35,26 +37,27 @@ def call_gemini(prompt: str) -> str:
 # 1. UTILITIES & API CONNECTORS
 # ==========================================
 WIKIDATA_ENDPOINT = "https://query.wikidata.org/sparql"
+API_CLIENT = httpx.AsyncClient(timeout=30.0)
 
-
-def get_coords_by_qid(qid: str):
+async def get_coords_by_qid(qid: str):
     try:
-        resp = requests.get("https://www.wikidata.org/w/api.php", params={
+        resp = await API_CLIENT.get("https://www.wikidata.org/w/api.php", params={
             "action": "wbgetentities",
             "ids": qid,
             "props": "claims",
             "format": "json",
-        }, headers={"User-Agent": "TurboTamarinBot/1.0 (test@example.com)"}, timeout=10)
+        }, headers={"User-Agent": "TurboTamarinBot/1.0 (test@example.com)"})
         resp.raise_for_status()
 
         claims = resp.json()["entities"][qid]["claims"]
         coord = claims["P625"][0]["mainsnak"]["datavalue"]["value"]
         return coord["latitude"], coord["longitude"]
-    except (requests.RequestException, KeyError, IndexError):
+    except (httpx.RequestError, KeyError, IndexError) as e:
+        print(f"Error fetching coordinates for {qid}: {e}")
         return None
 
 
-def query_wikidata(sparql_query: str, retries=None):
+async def query_wikidata(sparql_query: str, retries=None):
     if retries is None:
         retries = []
 
@@ -66,19 +69,22 @@ def query_wikidata(sparql_query: str, retries=None):
     delays = retries + [0]
     for attempt, delay in enumerate(delays):
         try:
-            response = requests.get(
+            response = await API_CLIENT.get(
                 WIKIDATA_ENDPOINT,
                 params={"query": sparql_query},
                 headers=headers,
-                timeout=30
             )
             response.raise_for_status()
             return response.json()
-        except Exception as e:
+        except httpx.RequestError as e:
+            print(f"Wikidata query failed: {e}")
             if attempt < len(retries):
-                time.sleep(retries[attempt])
+                await asyncio.sleep(retries[attempt])
             else:
                 return None
+        except Exception as e:
+            print(f"An unexpected error occurred during Wikidata query: {e}")
+            return None
 
 
 # ==========================================
@@ -99,9 +105,9 @@ def load_golden_cache():
 
 
 # ==========================================
-# 3. PHASE 1.5 CANDIDATE GATHERER
+# 3. CANDIDATE GATHERER
 # ==========================================
-def gather_wikidata_candidates(target_name: str, hallmarks: list, language="en", target_retries=None) -> dict:
+async def gather_wikidata_candidates(target_name: str, hallmarks: list, language="en", target_retries=None) -> dict:
     if target_retries is None:
         target_retries = [1, 2]
 
@@ -113,38 +119,38 @@ def gather_wikidata_candidates(target_name: str, hallmarks: list, language="en",
         "Hallmark_Candidates": {}
     }
 
-    def fetch_candidates(term: str, limit: int, retries=None):
+    async def fetch_candidates(term: str, limit: int, retries=None):
         if retries is None:
             retries = []
 
         params = {
-            "action": "wbsearchentities",
-            "format": "json",
-            "language": language,
-            "uselang": language,
-            "search": term,
-            "limit": limit
+            "action": "wbsearchentities", "format": "json", "language": language,
+            "uselang": language, "search": term, "limit": limit
         }
 
         delays = retries + [0]
         for attempt, delay in enumerate(delays):
             try:
-                resp = requests.get(endpoint, headers=headers, params=params, timeout=10)
+                resp = await API_CLIENT.get(endpoint, headers=headers, params=params, timeout=10.0)
                 resp.raise_for_status()
                 data = resp.json().get("search", [])
                 return [{"id": item["id"], "desc": item.get("description", "No description")} for item in data]
-            except Exception as e:
+            except httpx.RequestError as e:
+                print(f"--> API Error fetching '{term}': {e}")
                 if attempt < len(retries):
-                    time.sleep(retries[attempt])
+                    await asyncio.sleep(retries[attempt])
                 else:
-                    print(f"--> API Error fetching '{term}': {e}")
                     return []
-
-    payload["Target_Candidates"][target_name] = fetch_candidates(target_name, limit=5, retries=target_retries)
-
-    for mark in hallmarks:
-        payload["Hallmark_Candidates"][mark] = fetch_candidates(mark, limit=3, retries=[])
-        time.sleep(0.1)
+    
+    # Fetch target and hallmarks concurrently
+    target_task = fetch_candidates(target_name, limit=5, retries=target_retries)
+    hallmark_tasks = [fetch_candidates(mark, limit=3) for mark in hallmarks]
+    
+    results = await asyncio.gather(target_task, *hallmark_tasks)
+    
+    payload["Target_Candidates"][target_name] = results[0]
+    for i, mark in enumerate(hallmarks):
+        payload["Hallmark_Candidates"][mark] = results[i+1]
 
     return payload
 
@@ -200,31 +206,9 @@ def generate_path_query(target_qid: str, node_qid: str) -> str:
 # ==========================================
 # 5. GRAPH ASSEMBLERS
 # ==========================================
-def parse_spatial_result(spatial_result, loc_to_qid={}, locations=[]):
-    if spatial_result == None:
-        return loc_to_qid, locations
-    for b in spatial_result["results"]["bindings"]:
-        try:
-            qid = b["neighbor"]["value"].split("/")[-1]
-            label = b["neighborLabel"]["value"]
-            loc_to_qid[label] = qid
-            locations.append(label)
-        except:
-            continue
-    return loc_to_qid, locations
-
-
-def build_graph(target_id, target_label, ego_result, spatial_result, path_results, nodes_mapping):
+def build_graph(target_id, target_label, ego_result, spatial_result, path_results, nodes_mapping, target_qid_unresolved=False):
     """
-    Constructs a connected, deduplicated knowledge graph.
-
-    Args:
-        target_id (str): Q-ID of the main location (e.g., 'wd:Q1491')
-        target_label (str): Name of the main location
-        ego_result (dict): SPARQL result for target properties
-        spatial_result (dict): (Ignored) Raw spatial query results
-        path_results (dict): SPARQL results for paths to hallmarks/filtered spatial nodes
-        nodes_mapping (dict): Dictionary of {Name: QID} for all approved nodes
+    Constructs a knowledge graph. If target_qid_unresolved is True, it builds a simple star graph.
     """
     nodes = {}
     edges = []
@@ -237,18 +221,25 @@ def build_graph(target_id, target_label, ego_result, spatial_result, path_result
 
     def add_edge(nA, nB):
         nonlocal edge_counter
-        # Undirected deduplication: sort IDs so A->B and B->A are the same
         pair = tuple(sorted([nA, nB]))
         if pair not in seen_edges and nA != nB:
             seen_edges.add(pair)
             edges.append({"id": f"e{edge_counter}", "nodeA": nA, "nodeB": nB})
             edge_counter += 1
 
-    # 1. Initialize Target Node
     add_node(target_id, target_label, True)
 
+    if target_qid_unresolved:
+        # Build a simple star graph
+        for name, qid in nodes_mapping.items():
+            if qid != target_id:
+                add_node(qid, name)
+                add_edge(target_id, qid)
+        return {"nodes": list(nodes.values()), "edges": edges}
+
+    # --- Full Graph Construction ---
+    
     # 2. Pre-seed Hallmark and Filtered Spatial Nodes
-    # This ensures labels from our LLM mapping are used correctly
     for name, qid in nodes_mapping.items():
         add_node(f"wd:{qid}", name)
 
@@ -256,7 +247,6 @@ def build_graph(target_id, target_label, ego_result, spatial_result, path_result
     if ego_result:
         for b in ego_result.get("results", {}).get("bindings", []):
             try:
-                # Filter out literals (coords, dates, numbers) - only add Q-nodes
                 if b["o"]["type"] == "uri" and "entity/Q" in b["o"]["value"]:
                     nid = "wd:" + b["o"]["value"].split("/")[-1]
                     label = b["oLabel"]["value"]
@@ -269,20 +259,16 @@ def build_graph(target_id, target_label, ego_result, spatial_result, path_result
     if path_results:
         for nid, path_binding in path_results.items():
             if not path_binding or not path_binding.get("results", {}).get("bindings"):
-                # Fallback: connect directly to target if path query failed
                 add_edge(nid, target_id)
             else:
                 b = path_binding["results"]["bindings"][0]
                 length = int(b["length"]["value"])
-
                 if length == 1:
                     add_edge(nid, target_id)
                 elif length == 2:
                     mid1_id = "wd:" + b["mid1"]["value"].split("/")[-1]
                     mid1_label = b["mid1Label"]["value"]
-
                     add_node(mid1_id, mid1_label)
-                    # Connection: Target -> Mid1 -> TargetNode
                     add_edge(target_id, mid1_id)
                     add_edge(mid1_id, nid)
 
