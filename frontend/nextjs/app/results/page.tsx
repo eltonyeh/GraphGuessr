@@ -38,7 +38,11 @@ function ResultsPageInner() {
     () => progress.finalCandidates ?? [],
     [progress.finalCandidates],
   );
-  const activeCandidate = candidates.find((c) => c.id === activePinId) ?? candidates[0] ?? null;
+  
+  const activeCandidate = useMemo(() => {
+    return candidates.find((c) => c.id === activePinId) ?? candidates[0] ?? null;
+  }, [candidates, activePinId]);
+
   const error = progress.error
     ? `Error: ${progress.error}`
     : progress.finalCandidates && progress.finalCandidates.length === 0
@@ -97,6 +101,7 @@ function ResultsPageInner() {
   const handleMapBackgroundClick = () => {
     if (activePinId !== null || isAnalysisExpanded) {
       setActivePinId(null);
+      setCameraTrigger(prev => prev + 1);
       setIsAnalysisExpanded(false);
     }
   };
@@ -118,6 +123,8 @@ function ResultsPageInner() {
   }
 
   const textIsLong = (activeCandidate?.summary?.length || activeCandidate?.description?.length || 0) > 150;
+  
+  const mapLeftPadding = isAnalysisExpanded ? 480 : 80;
 
   return (
     <div className="flex flex-col h-screen overflow-hidden bg-[#ffffff] font-sans">
@@ -150,12 +157,16 @@ function ResultsPageInner() {
             onPinClick={handleCandidateSelect}
             onMapClick={handleMapBackgroundClick}
             enrichedGraphs={enrichedGraphs}
+            leftPadding={mapLeftPadding}
           />
         </div>
 
         {activeCandidate && (
           <button
-            onClick={() => setIsAnalysisExpanded(true)}
+            onClick={() => {
+                setIsAnalysisExpanded(true);
+                setCameraTrigger(prev => prev + 1);
+            }}
             className={`absolute top-6 left-6 z-20 flex h-14 w-14 items-center justify-center rounded-full border border-[#676f9d]/40 bg-[#2d3250] text-[#f9b17a] shadow-[0_8px_20px_rgba(0,0,0,0.3)] transition-all duration-500 ease-[cubic-bezier(0.4,0,0.2,1)] ${
               isAnalysisExpanded ? '-translate-x-[150%] opacity-0 pointer-events-none' : 'translate-x-0 opacity-100 pointer-events-auto'
             } hover:scale-110 hover:border-[#f9b17a]`}
@@ -179,7 +190,10 @@ function ResultsPageInner() {
                 </h3>
               </div>
               <button
-                onClick={() => setIsAnalysisExpanded(false)}
+                onClick={() => {
+                    setIsAnalysisExpanded(false);
+                    setCameraTrigger(prev => prev + 1);
+                }}
                 className="text-[#676f9d] transition-colors hover:text-[#ffffff]"
                 title="Collapse sidebar"
               >

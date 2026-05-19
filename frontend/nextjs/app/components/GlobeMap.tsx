@@ -22,12 +22,12 @@ interface GlobeMapProps {
   onPinClick: (pin: CityPin) => void;
   onMapClick: () => void;
   enrichedGraphs?: Record<number, EnrichedGraph>;
+  leftPadding?: number;
 }
 
 const LENS_DIAMETER_PX = 264;
 const LENS_CONTENT_FRACTION = 0.333;
 const MAPLIBRE_TILE_SIZE = 512;
-const LENS_FADE_RANGE = 1.0;
 const MAX_ZOOM = 16;
 const MIN_ZOOM = 1.5;
 
@@ -83,7 +83,7 @@ function PinPopup({ pin }: { pin: CityPin }) {
   );
 }
 
-export default function GlobeMap({ pins, activePinId, cameraTrigger, onPinClick, onMapClick, enrichedGraphs }: GlobeMapProps) {
+export default function GlobeMap({ pins, activePinId, cameraTrigger, onPinClick, onMapClick, enrichedGraphs, leftPadding = 80 }: GlobeMapProps) {
   const mapRef     = useRef<MaplibreMap | null>(null);
   const trackRef   = useRef<HTMLDivElement | null>(null);
   const isFirstFly = useRef(true);
@@ -101,35 +101,42 @@ export default function GlobeMap({ pins, activePinId, cameraTrigger, onPinClick,
       .map(([pinIdStr, graph]) => {
         if (graph.nodes.length === 0) return null;
         const pinId = Number(pinIdStr);
-        const lats = graph.nodes.map((n) => n.lat);
-        const lngs = graph.nodes.map((n) => n.lng);
-        const centerLat = (Math.min(...lats) + Math.max(...lats)) / 2;
-        const centerLng = (Math.min(...lngs) + Math.max(...lngs)) / 2;
+        const pin = pins.find(p => p.id === pinId);
+        if (!pin) return null;
+
+        const centerLat = pin.lat;
+        const centerLng = pin.lng;
         const maxDist = Math.max(...graph.nodes.map((n) => haversineKm(centerLat, centerLng, n.lat, n.lng)), 0.05);
         const innerZoom = lensInnerZoom(maxDist, centerLat, LENS_DIAMETER_PX);
-        const bounds: [[number, number], [number, number]] = [
-          [Math.min(...lngs), Math.min(...lats)], [Math.max(...lngs), Math.max(...lats)],
-        ];
-        return { pinId, graph, centerLat, centerLng, zoom: innerZoom, bounds };
+        return { pinId, graph, centerLat, centerLng, zoom: innerZoom };
       })
       .filter((x): x is NonNullable<typeof x> => x !== null);
-  }, [enrichedGraphs]);
+  }, [enrichedGraphs, pins]);
 
-  const allGraphs = useMemo(() => lensConfigs.map((c) => c.graph), [lensConfigs]);
+  const isGraphVisibleForPin = useCallback((pinId: number) => {
+    if (activePinId === pinId) return true;
+    const cfg = lensConfigs.find(c => c.pinId === pinId);
+    if (!cfg) return true; // No graph, fallback to popup logic always
+    if (activePinId === null && mapZoom >= cfg.zoom) return true;
+    return false;
+  }, [activePinId, mapZoom, lensConfigs]);
 
   const visibleMainGraphs = useMemo(() => {
     if (activePinId !== null) {
       const activeCfg = lensConfigs.find(c => c.pinId === activePinId);
       return activeCfg ? [activeCfg.graph] : [];
     }
-    if (mapZoom < 6.5) return [];
-    return allGraphs;
-  }, [activePinId, mapZoom, lensConfigs, allGraphs]);
+    return lensConfigs.filter(cfg => mapZoom >= cfg.zoom).map(cfg => cfg.graph);
+  }, [activePinId, mapZoom, lensConfigs]);
 
   useEffect(() => {
-    if (!mapLoaded || !mapRef.current || isFirstFly.current) return;
+    if (!mapLoaded || !mapRef.current || !topCity) return;
+    if (pins.length === 0) return;
 
-    if (activePinId) {
+    const padding = { top: 80, bottom: 80, left: leftPadding, right: 80 };
+    const duration = isFirstFly.current ? 2000 : 1500;
+
+    if (activePinId !== null) {
       const cfg = lensConfigs.find((c) => c.pinId === activePinId);
       const activePin = pins.find((p) => p.id === activePinId);
 
@@ -145,11 +152,6 @@ export default function GlobeMap({ pins, activePinId, cameraTrigger, onPinClick,
           maxLngDiff = Math.max(maxLngDiff, Math.abs(node.lng - targetLng));
         });
 
-        // Distance Capping: Prevents massive outliers (like countries) from forcing the zoom out
-        const DISTANCE_CAP = 0.6; // ~65km visual radius
-        maxLatDiff = Math.min(maxLatDiff, DISTANCE_CAP);
-        maxLngDiff = Math.min(maxLngDiff, DISTANCE_CAP);
-
         maxLatDiff = Math.max(maxLatDiff * 1.15, 0.05);
         maxLngDiff = Math.max(maxLngDiff * 1.15, 0.05);
 
@@ -158,50 +160,25 @@ export default function GlobeMap({ pins, activePinId, cameraTrigger, onPinClick,
           [targetLng + maxLngDiff, targetLat + maxLatDiff]
         ];
 
-        mapRef.current.fitBounds(symmetricBounds, {
-          padding: { top: 80, bottom: 80, left: 480, right: 80 },
-          duration: 1500,
-          essential: true,
-          maxZoom: MAX_ZOOM
-        });
+        mapRef.current.fitBounds(symmetricBounds, { padding, duration, essential: true, maxZoom: MAX_ZOOM });
       } else if (activePin) {
-        mapRef.current.flyTo({
-          center: [activePin.lng, activePin.lat],
-          zoom: 12,
-          padding: { top: 80, bottom: 80, left: 480, right: 80 },
-          duration: 1500,
-          essential: true
-        });
+        mapRef.current.flyTo({ center: [activePin.lng, activePin.lat], zoom: 12, padding, duration, essential: true });
       }
     } else {
       if (pins.length === 1 && topCity) {
-        mapRef.current.flyTo({ center: [topCity.lng, topCity.lat], zoom: 6, padding: { top: 80, bottom: 80, left: 80, right: 80 }, duration: 1500, essential: true });
+        mapRef.current.flyTo({ center: [topCity.lng, topCity.lat], zoom: 6, padding, duration, essential: true });
       } else {
         const lngs = pins.map((p) => p.lng);
         const lats = pins.map((p) => p.lat);
         mapRef.current.fitBounds(
           [[Math.min(...lngs), Math.min(...lats)], [Math.max(...lngs), Math.max(...lats)]],
-          { padding: { top: 120, bottom: 120, left: 120, right: 120 }, duration: 1500, essential: true }
+          { padding, duration, essential: true }
         );
       }
     }
-  }, [activePinId, cameraTrigger, mapLoaded, pins, lensConfigs, topCity]);
 
-  useEffect(() => {
-    if (!mapLoaded || !mapRef.current || !topCity) return;
-    if (!isFirstFly.current) return;
-    if (pins.length === 1) {
-      mapRef.current.flyTo({ center: [topCity.lng, topCity.lat], zoom: 6, padding: { top: 80, bottom: 80, left: 80, right: 80 }, duration: 2000, essential: true });
-    } else {
-      const lngs = pins.map((p) => p.lng);
-      const lats = pins.map((p) => p.lat);
-      mapRef.current.fitBounds(
-        [[Math.min(...lngs), Math.min(...lats)], [Math.max(...lngs), Math.max(...lats)]],
-        { padding: { top: 120, bottom: 120, left: 120, right: 120 }, duration: 2000, essential: true }
-      );
-    }
     isFirstFly.current = false;
-  }, [mapLoaded, pins, topCity]);
+  }, [mapLoaded, activePinId, cameraTrigger, leftPadding, pins, lensConfigs, topCity]);
 
   const handleMapLoad = useCallback((evt: { target: MaplibreMap }) => {
     mapRef.current = evt.target;
@@ -222,32 +199,29 @@ export default function GlobeMap({ pins, activePinId, cameraTrigger, onPinClick,
     const point = e.point;
 
     for (const cfg of lensConfigs) {
-      const isLensVisible = (activePinId === cfg.pinId) || (!activePinId && hoveredPin === cfg.pinId);
+      const isLensVisible = hoveredPin === cfg.pinId && !isGraphVisibleForPin(cfg.pinId);
       if (!isLensVisible) continue;
 
-      const opacity = Math.max(0, Math.min(1, (cfg.zoom - mapZoom) / LENS_FADE_RANGE));
-      if (opacity >= 0.01) {
-        const screen = mapRef.current.project([cfg.centerLng, cfg.centerLat]);
-        const dx = point.x - screen.x;
-        const dy = point.y - screen.y;
-        if (Math.sqrt(dx * dx + dy * dy) <= LENS_DIAMETER_PX / 2) {
-          const pin = pins.find((p) => p.id === cfg.pinId);
-          if (pin) {
-            if (e.originalEvent.ctrlKey || e.originalEvent.metaKey) {
-               if (pin.wikiUrl) {
-                 const qid = pin.wikiUrl.split('/').pop();
-                 window.open(`https://www.wikidata.org/wiki/${qid}`, '_blank');
-               }
-            } else {
-               onPinClick(pin);
-            }
-            return;
+      const screen = mapRef.current.project([cfg.centerLng, cfg.centerLat]);
+      const dx = point.x - screen.x;
+      const dy = point.y - screen.y;
+      if (Math.sqrt(dx * dx + dy * dy) <= LENS_DIAMETER_PX / 2) {
+        const pin = pins.find((p) => p.id === cfg.pinId);
+        if (pin) {
+          if (e.originalEvent.ctrlKey || e.originalEvent.metaKey) {
+             if (pin.wikiUrl) {
+               const qid = pin.wikiUrl.split('/').pop();
+               window.open(`https://www.wikidata.org/wiki/${qid}`, '_blank');
+             }
+          } else {
+             onPinClick(pin);
           }
+          return;
         }
       }
     }
     onMapClick();
-  }, [lensConfigs, mapZoom, pins, onPinClick, onMapClick, activePinId, hoveredPin]);
+  }, [lensConfigs, pins, onPinClick, onMapClick, hoveredPin, isGraphVisibleForPin]);
 
   const handleMouseMove = useCallback((e: MapMouseEvent) => {
     if (!mapRef.current) return;
@@ -255,22 +229,19 @@ export default function GlobeMap({ pins, activePinId, cameraTrigger, onPinClick,
     const point = e.point;
 
     for (const cfg of lensConfigs) {
-      const isLensVisible = (activePinId === cfg.pinId) || (!activePinId && hoveredPin === cfg.pinId);
+      const isLensVisible = hoveredPin === cfg.pinId && !isGraphVisibleForPin(cfg.pinId);
       if (!isLensVisible) continue;
 
-      const opacity = Math.max(0, Math.min(1, (cfg.zoom - mapZoom) / LENS_FADE_RANGE));
-      if (opacity >= 0.01) {
-        const screen = mapRef.current.project([cfg.centerLng, cfg.centerLat]);
-        const dx = point.x - screen.x;
-        const dy = point.y - screen.y;
-        if (Math.sqrt(dx * dx + dy * dy) <= LENS_DIAMETER_PX / 2) {
-          isHoveringLens = true;
-          break;
-        }
+      const screen = mapRef.current.project([cfg.centerLng, cfg.centerLat]);
+      const dx = point.x - screen.x;
+      const dy = point.y - screen.y;
+      if (Math.sqrt(dx * dx + dy * dy) <= LENS_DIAMETER_PX / 2) {
+        isHoveringLens = true;
+        break;
       }
     }
     mapRef.current.getCanvas().style.cursor = isHoveringLens ? 'pointer' : '';
-  }, [lensConfigs, mapZoom, activePinId, hoveredPin]);
+  }, [lensConfigs, hoveredPin, isGraphVisibleForPin]);
 
   const updateZoomFromEvent = (e: React.PointerEvent) => {
     if (!trackRef.current || !mapRef.current) return;
@@ -302,7 +273,6 @@ export default function GlobeMap({ pins, activePinId, cameraTrigger, onPinClick,
   if (!topCity) return null;
 
   const zoomPercent = Math.max(0, Math.min(100, ((mapZoom - MIN_ZOOM) / (MAX_ZOOM - MIN_ZOOM)) * 100));
-  const isFocusMode = activePinId !== null;
 
   return (
     <>
@@ -383,7 +353,7 @@ export default function GlobeMap({ pins, activePinId, cameraTrigger, onPinClick,
             const dotPx = Math.round(12 + (pin.probability / 100) * 24);
             const isHovered = hoveredPin === pin.id;
             const isActive = activePinId === pin.id;
-            const isOtherPinFocused = isFocusMode && !isActive;
+            const isOtherPinFocused = activePinId !== null && !isActive;
 
             const pinColor = isActive || isHovered ? 'var(--brand-accent, #f9b17a)' : 'var(--brand-navy, #2d3250)';
             const markerOpacity = isOtherPinFocused ? 0.3 : 1;
@@ -394,6 +364,8 @@ export default function GlobeMap({ pins, activePinId, cameraTrigger, onPinClick,
               imageUrl: targetNode?.imageUrl || pin.imageUrl,
               description: targetNode?.description || pin.description,
             };
+
+            const isLensVisible = isHovered && !isGraphVisibleForPin(pin.id);
 
             return (
               <Marker
@@ -424,9 +396,9 @@ export default function GlobeMap({ pins, activePinId, cameraTrigger, onPinClick,
                     }
                   }}
                 >
-                  {isHovered && !isActive && <PinPopup pin={popupPin} />}
+                  {isHovered && isGraphVisibleForPin(pin.id) && <PinPopup pin={popupPin} />}
 
-                  <div style={{ position: 'relative', width: dotPx, height: dotPx, display: 'flex', justifyContent: 'center', alignItems: 'center' }}>
+                  <div style={{ position: 'relative', width: dotPx, height: dotPx, display: 'flex', justifyContent: 'center', alignItems: 'center', opacity: isLensVisible ? 0 : 1 }}>
                     <div
                       style={{
                         position: 'absolute', width: '100%', height: '100%', borderRadius: '50%',
@@ -449,20 +421,15 @@ export default function GlobeMap({ pins, activePinId, cameraTrigger, onPinClick,
           })}
 
           {mapLoaded && lensConfigs.map((cfg) => {
-            const isLensVisible = (activePinId === cfg.pinId) || (!isFocusMode && hoveredPin === cfg.pinId);
-            let targetOpacity = 0;
-            if (isLensVisible) {
-              targetOpacity = Math.max(0, Math.min(1, (cfg.zoom - mapZoom) / LENS_FADE_RANGE));
-            }
-
-            if (targetOpacity < 0.01) return null;
+            const isLensVisible = hoveredPin === cfg.pinId && !isGraphVisibleForPin(cfg.pinId);
+            if (!isLensVisible) return null;
 
             const pin = pins.find(p => p.id === cfg.pinId);
             if (!pin) return null;
 
             return (
-              <Marker key={`lens-wrapper-${cfg.pinId}`} longitude={cfg.centerLng} latitude={cfg.centerLat} anchor="center" style={{ zIndex: 15 }}>
-                <div style={{ opacity: targetOpacity, transition: 'opacity 0.25s ease-out', pointerEvents: 'none' }}>
+              <Marker key={`lens-wrapper-${cfg.pinId}`} longitude={pin.lng} latitude={pin.lat} anchor="center" style={{ zIndex: 15, pointerEvents: 'none' }}>
+                <div style={{ opacity: 1, transition: 'opacity 0.25s ease-out', pointerEvents: 'none' }}>
                   <GraphLens
                     centerLat={cfg.centerLat} centerLng={cfg.centerLng}
                     diameter={LENS_DIAMETER_PX} zoom={cfg.zoom}
